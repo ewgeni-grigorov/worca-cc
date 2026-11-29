@@ -19,6 +19,7 @@ import { portsFnFor, portsOf, resolveOrOutType } from './ports.mjs';
 import { classifyLoops } from './loops.mjs';
 import { rankNodes } from './layout.mjs';
 import { pickTemplateExtras, normalizeSessions } from './template.mjs';
+import { isIconImageUrl } from './agent-icon.mjs';
 
 /** Agent key -> the UI stepper bucket. The only copy: the v1 original left
  *  workflows.mjs with the topology helpers. */
@@ -145,6 +146,8 @@ export function buildGraphManifest(tpl, agentsByKey, opts = {}) {
     if (node.kind === 'agent') {
       cell.color = meta?.color || '';
       cell.icon = sanitizeIcon(meta?.icon);
+      // An uploaded image icon, copied in like the SVG one so History needs no registry; absent otherwise (cells stay byte-equal).
+      if (isIconImageUrl(meta?.iconImage)) cell.iconImage = meta.iconImage;
       cell.model = over.model ?? cfg.model ?? '';
       // The resolver names an agent node's effort on purpose (undefined = none: an effort only travels with the model
       // that named it, workflows.mjs), so the template's own effort is a fallback only when no resolution was handed in.
@@ -260,6 +263,7 @@ export function manifestPortsFn(manifest) {
       displayName: cell.label,
       color: cell.color,
       icon: cell.icon,
+      ...(cell.iconImage ? { iconImage: cell.iconImage } : {}),
       runtime: cell.runtime,
       // A verdict-bearing node is one with a conditional output — enough for V13
       // and firedOutputs; the filename itself never leaves the engine.

@@ -11,6 +11,10 @@
 - The built-in plugin marketplace moves with the repo. Plugins installed from it keep their update notices.
 - To check an image signature, accept both repositories: see [Verify](docs/docker.md).
 
+### Agent icon picker
+
+- **The agent form picks an icon from a gallery** instead of asking for an SVG path: search the built-in, general and custom icons, upload a PNG or SVG (up to 100 KB), paste drawing markup, or remove the icon. Custom icons are shared across the installation and deleting one from the gallery never changes an agent. See [UI levels](docs/ui-levels.md#workflows).
+
 ### Set up any chat engine from Chat
 
 - **Every chat engine has its own setup dialog now**, not only Claude Code. In Chat's model picker, the row of an engine that is not installed here (under **More harnesses**, or the whole menu when the button says **Set up a harness**) opens that engine's setup dialog: **Connect OpenAI Codex**, **Connect GitHub Copilot CLI**, **Connect Gemini CLI**, **Connect Goose**, **Connect OpenCode**, **Connect Qwen Code**, and **Connect Claude Code** as before. It used to open that engine's section of the docs in a new tab.
