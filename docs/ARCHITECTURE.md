@@ -27,7 +27,8 @@ endpoints at the bottom](screenshots/architecture.png)
   [Per-step harness](models.md#per-step-harness).
 - **Models** — a model's connection decides which harness can run it. A
   harness's own sign-in (Claude's, Codex's ChatGPT sign-in, Copilot's,
-  Cursor's, Goose's providers) runs only in that harness. Routing env
+  Cursor's, Gemini CLI's, Goose's providers, OpenCode's, Qwen Code's) runs
+  only in that harness. Routing env
   (`ANTHROPIC_BASE_URL`, Bedrock/Vertex) points Claude Code at a gateway/proxy,
   an on-prem or dev-machine endpoint; the built-in loopback bridge
   (`src/core/bridge/`) presents the Anthropic Messages API to Claude Code for
@@ -68,8 +69,10 @@ ruleReach, ruleKind, unattachableMcp, chat]}`:
 - **Sessions.** A non-Claude session id is engine-qualified (`codex:<thread>`), so one
   harness is never handed another's session to resume; the steps of one session share
   a harness.
-- **Chat.** An adapter's `chat` descriptor (`chat-descriptor.mjs`) runs Chat on that
-  harness, locked down and self-tested; every harness but Cursor has one that passes.
+- **Chat.** Chat runs on Claude Code as is; on another harness the adapter's `chat`
+  descriptor (`chat-descriptor.mjs`) runs it locked down. Gemini CLI, Goose, OpenCode
+  and Qwen Code also prove the lockdown with a self-test before a chat starts. Cursor's
+  descriptor has no self-test that passes, so Chat does not offer Cursor.
 
 ## Auto workflow
 
@@ -78,11 +81,12 @@ manifest (`auto.status: 'deciding'`), and once the run row and run root exist th
 orchestrator's `_decideTopology()` hook runs the decision loop: one classifier
 call (`src/core/auto/classify.mjs`) — with a bounded read-only look at a detached
 checkout (a 6-call prompt budget under a hard turn cap; the run's own worktree, or
-a throwaway worktree `src/core/auto/repo-look.mjs` lends the chat's
+a throwaway worktree `src/core/auto/repo-look.mjs` lends a Claude Code chat's
 `propose_workflow`; on Claude Code it uses `Read`/`Grep`/`Glob` under `--max-turns`,
-on any other harness a read-only spawn with its shell off reads through worca's own
+on Codex or Copilot a read-only spawn with its shell off reads through worca's own
 `read_file`/`grep`/`glob` tools, `src/core/engines/codex-files-mcp.mjs`, behind the
-same secret-path denies, its calls capped by the adapter) — whose agent vocabulary is built from
+same secret-path denies, its calls capped by the adapter; a chat on any harness but
+Claude Code gets no look) — whose agent vocabulary is built from
 every registry entry's sidecar meta plus the agent file's YAML front matter
 (`src/core/frontmatter.mjs` — never the agent body) returns a small *shape*; the
 shared assembler (`src/shared/graph/assemble.mjs`) turns it into a validated v2
@@ -108,7 +112,11 @@ test pair, the decomposer and the plan reviewer as signal-gated modifiers.
 it runs on the run's default harness when that harness runs helpers (Claude Code, Codex,
 Copilot — `helpers` in `src/shared/engine-switch.mjs`), and on Claude Code otherwise
 (`helperEngineFor`, `src/core/model-env.mjs`), so an Auto run on Cursor, Gemini CLI,
-Goose, OpenCode or Qwen Code still needs Claude Code signed in. An Auto run uses one
+Goose, OpenCode or Qwen Code classifies on Claude Code: signed in, or with a model
+routed through an endpoint or provider. A chat's `propose_workflow` is not a run: its
+classifier runs on the chat's own harness, inside the chat's lockdown, and on any
+harness but Claude Code it classifies from the task text and the fingerprint alone,
+with no repo look (`src/core/ask/workflow-deps.mjs`). An Auto run uses one
 harness: a step pinned to another harness in the workflow it adopts runs on the run's
 default harness, and the run says so once
 ([Per-step harness](models.md#per-step-harness)).
