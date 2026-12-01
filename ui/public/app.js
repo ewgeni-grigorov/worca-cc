@@ -85,12 +85,12 @@ const state = {
 };
 // The group page host (runs redesign slice 4, D16). Up here, next to `state`: the boot's synchronous showView runs
 // mountGroupPage on a #feature/… reload, and a `const` declared below that call would still be in its TDZ.
-const GROUP_PAGE = { host: null, route: '', id: '', tab: 'runs', featureId: '', gone: false, failed: false, resolving: false, reentered: false, paintQueued: false, unmarked: 0, stackedOnly: false, feature: null, requirements: false, featureSeq: 0, featureApplied: 0, memberKey: '', memberPending: '', memberFailed: '', at: '' };
+const GROUP_PAGE = { host: null, route: '', id: '', tab: 'runs', featureId: '', gone: false, failed: false, resolving: false, reentered: false, paintQueued: false, unmarked: 0, stackedOnly: false, feature: null, requirements: false, plain: false, featureSeq: 0, featureApplied: 0, memberKey: '', memberPending: '', memberFailed: '', at: '', focus: '' };
 
-import { icon, iconSvg } from './icons.mjs';
+import { icon, runIcon, setRunButton, RUN_ICON } from './icons.mjs';
 import { subagentAliasLabel, subagentAliasTitle, roleOf, ROLE_LABELS, toolDecidesText } from '../../src/shared/model-roles.mjs';
 import { HELPER_JOBS } from '../../src/shared/model-jobs.mjs';
-import { CHAT_SOURCE_BRANCH_SETTING, CHAT_SOURCE_BRANCH_ROW, CHAT_SOURCE_BRANCH_INFO, CHAT_SOURCE_BRANCH_MODES, CHAT_SOURCE_BRANCH_LABELS, normalizeChatSourceBranch } from '../../src/shared/chat-source-branch.mjs';
+import { CHAT_SOURCE_BRANCH_SETTING, CHAT_SOURCE_BRANCH_INFO, CHAT_SOURCE_BRANCH_MODES, CHAT_SOURCE_BRANCH_LABELS, DEFAULT_CHAT_SOURCE_BRANCH } from '../../src/shared/chat-source-branch.mjs';
 import { paintMarkedSelect } from './models/brand-marks.mjs';
 import { telemetrySlotHtml, paintTelemetry } from './run-telemetry-view.mjs';
 import { copyButton, copyFromButton, flashCopy, writeClipboard } from './copy-button.mjs';
@@ -102,7 +102,6 @@ import { alreadyApplied, noteBoot } from './ws-seq.mjs';
 import { createAlerts, mountAlertsCard } from './alerts.mjs';
 import { createConnection, paintConnectionBanner } from './connection-state.mjs';
 import { actionError, httpError } from './action-errors.mjs';
-import { paintWhatsNew, markWhatsNewSeen } from './whats-new.mjs';
 import { createLogDrawer } from './log-drawer.mjs';
 import { mountRunsResize } from './runs-resize.mjs';
 import { decorFromState, applyDecor, isGraphManifest, ledgerRows } from './graph/run-decor.mjs';
@@ -112,21 +111,26 @@ import { nowRows, glanceCopy, nodeLabel, preflightOpen, dotState } from './run-g
 import { foldTabs } from './tab-fold.mjs';
 import { workModeOf, isGitRun, isFolderRun, isNoProjectRun, NO_PROJECT_KEY, projectKind, kindChip, RUN_KIND_CHIP, folderMembersOf } from './run-kind.mjs';
 import { changesCounts, filesWord, renderCountsNode, applyBarModel, paintApplyBar, runChangesUrl, openApplyDialog, discardChanges, CHANGE_SIGN, CHANGE_WORD } from './folder-changes.mjs';
-import { runProgress, progressWidth } from '../../src/shared/run-progress.mjs';
-import { runElapsedMs, runHeadlineMs, showAgentTime } from '../../src/shared/run-elapsed.mjs';
+import { runProgress } from '../../src/shared/run-progress.mjs';
+import { runElapsedMs, runHeadlineMs } from '../../src/shared/run-elapsed.mjs';
+import { glanceTiles as glanceTilesOf } from './stat-tiles.mjs';
 import { claudeCheckedWhere } from '../../src/shared/claude-sign-in.mjs';
 import { renderEngineSetup, paintSetupDocsLink, setupTitle, setupStatusLine, setupCheckedLine } from './engine-setup.mjs';
 import { engineSetup } from '../../src/shared/engine-setup.mjs';
 import { DEFAULT_HOME_PINS, isPinned, pinWorkflow, unpinWorkflow } from '../../src/shared/home-pins.mjs';
 import { outcomeNote } from './run-outcome.mjs';
-import { CREATE_PR_LABEL, CREATE_PR_FAILED, CREATING_PR, PR_CREATED, VIEW_PR_LABEL, VIEW_PRS_LABEL, viewPrLabel, createPrLabel, doneStatusWord } from './ship-words.mjs';
+import { CREATE_PR_LABEL, CREATE_PR_FAILED, CREATING_PR, VIEW_PR_LABEL, VIEW_PRS_LABEL, viewPrLabel, createPrLabel, doneStatusWord } from './ship-words.mjs';
 import { worktreeNoticeModel, worktreeRowState, retainedCommands, recoveryPatchKind, uncommittedPatchName, applyConfirmMessage, applyOutcome, checkoutRowValue, memberLabel } from './worktree-notice.mjs';
 import { limitNotice, resumeTicketOf, countdownText } from './limit-notice.mjs';
-import { buildRunsModel, countNeedsYou, isRowSelected, isMemberOpen, renderRunsList, paintStageBlocks, RECENT_PAGE, groupRow, memberPrsOf, rowMenuPrs, prChip, memberCostUsd, whenLabel, isFolded, setFolded } from './runs-list.mjs';
+import { buildRunsModel, countNeedsYou, isRowSelected, isMemberOpen, renderRunsList, paintStageBlocks, paintRowLine, RECENT_PAGE, groupRow, memberPrsOf, rowMenuPrs, prChip, memberCostUsd, whenLabel, isFolded, setFolded, runItemRow } from './runs-list.mjs';
 import { paintRunStatus, paintStateLine, stageBarOf, syncActions, pauseResumeOwn, sliceHeadModel } from './run-status-card.mjs';
-import { buildGroupPage, paintGroupPage, runReceipts, groupPrList } from './group-page.mjs';
-import { paintGroupShip, resetGroupShip } from './ship-group-dialog.mjs';
-import { setShipDialogOpener, shipReason } from './shape/ship-card.mjs';
+import { buildGroupPage, paintGroupPage, runReceipts, groupPrList, showCard, runLogItems } from './group-page.mjs';
+import { overviewLeadOf } from './shape/overview-card.mjs';
+import { createStopLead } from './shape/stop-lead.mjs';
+import { planningStepNext } from './shape/planning-step.mjs';
+import { paintGroupShip, resetGroupShip, shipNotice } from './ship-group-dialog.mjs';
+import { setShipDialogOpener, shipReason, firstOpenControl, addFixRunsOf } from './shape/ship-card.mjs';
+import { focusOncePainted, runNextMain } from './shape/next-step-main.mjs';
 import { pageModel, runCrumbs, paintCrumbs, syncFacts, groupHrefOf } from './run-page-head.mjs';
 import { rerunGate, rerunPrefill, rerunNotes, rerunLinkModel } from './run-rerun.mjs';
 import { headModel, routeModel, routeGroupOf, renderHeadButtons, renderRoute, prMenuItems, canResolvePr, showsFixConflicts, HD_PR_WATCH_ACTIVE,
@@ -186,7 +190,7 @@ import { createFrameVerdicts } from './frame-verdicts.mjs';
 import { linkDecision, linkHint, sameAddress } from './chat-link-route.mjs';
 import { stateOfTarget } from './tool-tabs.mjs';
 import { filePreviewOf } from './chat/file-renderers.mjs';
-import { notify, announce, withButton, fieldError, clearFieldErrors, cardAlert, trackDirty, splitMessage, BUTTON_DONE_MS, feedbackIcon } from './feedback.mjs';
+import { notify, dismissSubject, projectSubject, announce, withButton, fieldError, clearFieldErrors, cardAlert, trackDirty, splitMessage, BUTTON_DONE_MS, feedbackIcon } from './feedback.mjs';
 import { layoutDialog, watchDialogEdges } from './dialog-layout.mjs';
 import { setEngineLocks, engineLock, applyEngineLocks } from './engine-locks.mjs';
 import { loadExecEnvs, execEnvKnown, execEnvLabel, execEnvTitle, execEnvTitleWithArticle, fillExecEnvSelect, setExecEnvSelectValue } from './exec-envs.mjs';
@@ -392,10 +396,13 @@ import { createActivityMenu } from './activity-menu.mjs';
 import { createAwayScreensaver } from './away-screensaver.mjs';
 import { registerAskRenderer, askRendererFor, askKindOf } from './ask/registry.mjs';
 import { activeAgents, snapshotFromState } from './ask-run-card.mjs';
-import { mountRunAgents } from './shape/run-agents.mjs';
+import { mountRunAgents, mountAgentsNow, mountAgentsTab, markAgentsTab, subAgentsSig } from './shape/run-agents.mjs';
 import { mountRunFacts } from './shape/run-facts.mjs';
-import { runAgentRows, memberShortWord } from '../../src/shared/shape/run-agents.mjs';
+import { mountRunStopHome, runStopHomeModel } from './shape/run-stop-home.mjs';
+import { runAgentRows, memberShortWord, runWorking, runAgentsNow } from '../../src/shared/shape/run-agents.mjs';
 import { memberStatusOf, resumeAfterOf, resumeLabel, resumeNote } from '../../src/shared/shape/run-status.mjs';
+import { plainRunNames } from '../../src/shared/shape/stop-description.mjs';
+import { fixCauseText } from '../../src/shared/shape/verifier.mjs';
 import { registerChatRunCard } from './chat/run-card.mjs';
 import { registerDirectionAddon } from './chat/direction.mjs';
 import { mountNewRunAttach, newRunScope, jsonFetcher as attachFetcher } from './requirements-attach/entries.mjs';
@@ -408,15 +415,15 @@ import { attachHashSearch } from './requirements-attach/hash-search.mjs';
 import { revalidate as revalidateAttached } from './requirements-attach/revalidate.mjs';
 import { renderPlanBody } from './shape/plan-body.mjs';
 import { renderOutlineBody } from './shape/outline-body.mjs';
-import { renderFeature, featureModelOf, renderFeatureRequirements, paintFeatureDecisions, markOpen } from './shape/feature-view.mjs';
-import { shipWaitText, featureStateLine, paintFeatureLog } from './shape/feature-card.mjs';
+import { renderFeature, featureModelOf, renderFeatureRequirements, paintFeatureDecisions, paintFeatureLogTab } from './shape/feature-view.mjs';
+import { shipWaitText, featureStateLine, featureControls } from './shape/feature-card.mjs';
 import { featureCostModel } from './shape/feature-cost.mjs';
-import { stopLinesOf } from './shape/stop-list.mjs';
+import { stopLinesOf, openStopLine } from './shape/stop-list.mjs';
 import { renderReleaseRow } from './shape/release-row.mjs';
-import { featureFocusOf, focusFeatureControl, featureMenuItems, paintResumeMenuTurn } from './shape/feature-actions.mjs';
+import { featureFocusOf, focusFeatureControl, featureMenuItems, paintResumeMenuTurn, repaintStopHosts, REPLAN_CONFIRM, haltedResumeOf, drawsStoppedStop } from './shape/feature-actions.mjs';
 import { decorateShapingQuestions } from './shape/questions.mjs';
 import { isShapingRun, shaperWait } from './shape/plan-text.mjs';
-import { stepChip, stepTitle, isStepCard, renderGateCard, renderRecoveryCard, questionFocusTarget, answerFieldOpen, smallRunsAsk } from './shape/step-card.mjs';
+import { stepChip, stepTitle, isStepCard, renderGateCard, renderRecoveryCard, questionFocusTarget, answerFieldOpen, smallRunsAsk, plainFormDrawn } from './shape/step-card.mjs';
 import { renderCareStart } from './shape/proposal.mjs';
 import { renderPrototypeBody } from './shape/prototype-body.mjs';
 import { pushPrototypeFrame, onPrototypeFrame } from './shape/prototype-build.mjs';
@@ -435,6 +442,7 @@ import { createWorcaLevelWiring } from './worca-level/app-wiring.mjs';
 import { ownFinishedRun } from './worca-level/notices.mjs';
 import { fetchWorcaLevel } from './worca-level/model.mjs';
 import { paintModeSuggestion, ackModeSuggestion } from './worca-level/mode-suggestion.mjs';
+import { installFetchDedup } from './fetch-dedup.mjs';
 
 // With site data blocked, Chrome throws SecurityError on merely reading `localStorage`. Every bare `localStorage` in
 // this module resolves here: the browser's storage, else an in-memory stand-in, so the page boots and forgets on reload.
@@ -444,6 +452,10 @@ const localStorage = (() => {
   return { getItem: (k) => (m.has(String(k)) ? m.get(String(k)) : null), setItem: (k, v) => { m.set(String(k), String(v)); },
     removeItem: (k) => { m.delete(String(k)); }, clear: () => m.clear(), key: (i) => [...m.keys()][i] ?? null, get length() { return m.size; } };
 })();
+
+// Concurrent GETs of the shared read-only lists (projects, workflows, guardrails, workspaces, run defaults) share one
+// request: every view that needs one asks on its own, and on a Windows server each answer costs git spawns.
+installFetchDedup(window);
 
 const diffHljsLoader = window.__worcaTestHooks?.hljsLoader ?? createHljsLoader();
 
@@ -526,6 +538,7 @@ const pinpointDraft = (quote, text) => openChat({ text, quote });
 let chatPanelRouter = null;    // (segments: ['<runId>', '<tab>'?]) => void — [] closes the panel
 let chatPanelContext = null;   // () => ({ runId?, pipelineId?, projectDir?, projectKey?, workspaceId?, runPage?, diffPath? })
 let chatEntryPending = false;  // openChat() is routing to a bare #chat: enterChatView reopens the LAST chat, not an unread one
+let chatComposerAdd = null;    // openChat()'s {quote, text} while it routes: enterChatView adds it to the chat that opens
 let pendingShapeEntry = null;   // the New run link (§3.6): {text}, armed once Chat home is open
 const chatDeps = {
   openRunPanel: (ref, opts) => chatOpenRunPage(ref, opts),
@@ -656,11 +669,14 @@ async function paintShapeFeature(host) {
   // its control itself (F39: in Chromium the disabled button has already lost the focus); a WS repaint reads it.
   const act = host.__shapeFocus || featureFocusOf(document, host);
   host.__shapeFocus = null;
+  const actSel = act ? `[data-act="${cssEscape(act)}"]` : '';
+  const inShip = !!act && !!host.querySelector(`[data-ship-card] ${actSel}`);
   // s3: one head-less view on every host (D12): the Plans tab with Pause/Stop, the group page's Overview without them.
   host.replaceChildren(renderFeature(document, f, {
     confirm: confirmModal,
     error: host.__shapeErr || null,
     snapOf: (pid) => askRunStore.byPipeline(pid),
+    prUnknown: (f.slices || []).some((s) => !!histOf(s.pipelineId)?.prUnknown),   // the Ship card never says Ready to ship then
     openRun: (ref) => openShapeRun(ref, f.projectKey),
     openPlan: (c) => openRunPlan({ pipelineId: c.planPipelineId }, f.projectKey),
     // The group page's model footer owns Pause and Stop, and Resume whenever its model offers it (D10).
@@ -677,12 +693,20 @@ async function paintShapeFeature(host) {
       return res && res.ok ? { ok: true } : { ok: false, error: host.__shapeErr };
     },
     runsOpen: !!opts.runsOpen,
+    // Slice 8: the held and stopped stops' wording, and the run they name
+    get plain() { return flagOn('shaperSmallRuns') && stopLead.plain(); },
+    runTitleOf: (index) => (f.slices || []).find((s) => s.index === index)?.title || '',
     ...(opts.shipFirst ? { shipFirst: true } : {}),           // slice 6 (D4): the feature page's Requirements tab
     ...(opts.ask ? { mountAsk: (slot, step) => featureMountAsk(host, slot, step) } : {}),
     ...(host.__shapeFallback ? { focusFallback: host.__shapeFallback } : {}),
   }));
   host.dataset.painted = id;
-  focusFeatureControl(host, act, host.__shapeFallback ? host.__shapeFallback() : null);
+  // D20: a Ship card control the rebuild dropped (the card repainted as shipped, maybe after the dialog's refocus picked
+  // a control of the old card) hands the focus to the rebuilt card, never to ⋯.
+  const kept = inShip ? host.querySelector(actSel) : null;
+  const card = inShip && !(kept && !kept.disabled) ? host.querySelector('[data-ship-card]') : null;
+  if (card) focusShipCard(card);
+  else focusFeatureControl(host, act, host.__shapeFallback ? host.__shapeFallback() : null);
   if (opts.inGroup) revealShipCard();                        // slice 6 (D14): Mark and ship waits for the card
 }
 /** Mount (or re-point) a host. F41: the run card calls it on every repaint (once a second), so it fetches only when
@@ -1128,6 +1152,8 @@ const el = {
   projAddDetect: $('#proj-add-detect'),
   projAddRoot: $('#proj-add-root'),
   projAddGitRow: $('#proj-add-git-row'),
+  projAddSourceBranchField: $('#proj-add-source-branch-field'),
+  projAddSourceBranch: $('#proj-add-source-branch'),
   projAddGit: $('#proj-add-git'),
   projCloneUrl: $('#proj-clone-url'),
   projCloneBranch: $('#proj-clone-branch'),
@@ -2034,8 +2060,13 @@ function splitRoute(target) {
 // broadcasts every run to every socket). Each event carries its own runId; we
 // fan it out to the matching per-run model.
 // ---------------------------------------------------------------------------
+// Frames after which the app re-reads lists without a `*-changed` name: a (re)connect, a flag change, git found or lost.
+const DEDUP_RESET_FRAMES = new Set(['hello', 'flags', 'git']);
 function handleServerMessage(msg) {
   if (!msg || !msg.type) return;
+  // Something changed on the server (projects, workspaces, settings, …): a list re-read now must not join a request
+  // asked before the change (fetch-dedup.mjs).
+  if (/-changed$/.test(msg.type) || DEDUP_RESET_FRAMES.has(msg.type)) { try { window.fetch?.dedupInvalidate?.(); } catch { /* not wrapped */ } }
 
   if (msg.type === 'hello') {
     worca.onServerMessage('hello');   // a reconnect refetches the level (also after a failed load)
@@ -2126,6 +2157,11 @@ function handleServerMessage(msg) {
     return;
   }
 
+  if (msg.type === 'run-pr-changed') {
+    for (const fn of [...runPrListeners]) { try { fn(msg.pipelineId, msg.memberKey || null); } catch (e) { console.warn('run pr listener:', e); } }
+    return;
+  }
+
   if (msg.type === 'pr-watch-changed') {
     // Exact identity: the run's store key, its id and (a workspace's) member.
     refreshRdPrStatus(msg.projectKey, msg.pipelineId, msg.memberKey || '');
@@ -2208,6 +2244,7 @@ function handleServerMessage(msg) {
   // Shape it first: a feature's slices changed (an action, a slice's run, the scheduler tick). L11.
   // Shaper small runs C1: the Prototype step moved; its planning run's card re-reads its saved state.
   if (msg.type === 'shape-prototype') { refreshShaperCardsOf(msg.pipelineId); return; }
+  if (msg.type === 'shape-care-saved') { refreshShaperCardsOf(msg.pipelineId); return; }
   if (msg.type === 'shape-feature') {
     // Small runs C3 (D13): an open stop of this feature re-reads its slice, so an answer held in any tab draws its
     // answered line. Read the held state before the cache clears: only a stop whose held state changed repaints.
@@ -2262,6 +2299,7 @@ function handleServerMessage(msg) {
     return;
   }
   if (msg.type === 'projects-changed') {
+    if (msg.action === 'deleted' && msg.key) dismissSubject(projectSubject(msg.key));
     requirementsView.targetsChanged();   // its projects and workspaces are read again at the next paint
     askPanel?.optionsChanged();
     scheduleOnboardingRefresh();
@@ -4434,6 +4472,7 @@ function defaultEffortFor(modelId) {
 // reuse) without leaking them into the app's runtime contract.
 if (typeof window !== 'undefined') {
   window.__np = Object.assign(window.__np || {}, {
+    projectRunsLine,
     buildNodeConfigRows,
     resolveNodeTunables,
     buildFeedbackRows,
@@ -6607,6 +6646,7 @@ function renderQpanel(r, root) {
   disposeQpanel(panel);                       // a workflow body owns a graph mount + ResizeObserver
   const pq = r.pendingQuestion;
   panel.innerHTML = '';
+  delete panel.dataset.held;                  // slice 8 (D5): a held receipt's mark goes with it (step-card.mjs sets it)
   panel.classList.toggle('qpanel-workflow', !!(pq && pq.kind === 'workflow'));
   if (!pq) {
     panel.classList.add('hidden');
@@ -6689,7 +6729,7 @@ function askFileUrl(r, pq, index) {
 /** A panel body that owns resources (the workflow graph) registers panel.__dispose; run it before any rebuild. */
 function disposeQpanel(panel) {
   if (panel && typeof panel.__dispose === 'function') { try { panel.__dispose(); } catch { /* never block a repaint */ } }
-  if (panel) panel.__dispose = null;
+  if (panel) { panel.__dispose = null; delete panel.__stopRepaint; }
 }
 /** A34: the paths that destroy panel DOM WITHOUT renderQpanel/clearQpanel (openRunDetail,
  *  closeRunDetail) all go through destroyGraphMounts — dispose there. */
@@ -7234,9 +7274,9 @@ registerAskRenderer('workflow', {
 });
 // Shaper small runs B2: the Start step (the Care ask) of a marked planning run; a 422 paints under the dial.
 registerAskRenderer('care', {
-  title: () => 'Your turn: how much care?',
+  title: (pq) => stepTitle(pq),
   render: (panel, pq, ctx) => {
-    const body = renderCareStart(ctx.doc || document, pq, { ...stepDeps(ctx, pq), submit: (p) => stepPost(ctx.run, p) });
+    const body = renderCareStart(ctx.doc || document, pq, { ...stepDeps(ctx, pq), ...stepStopDeps(ctx, pq, panel), submit: (p) => stepPost(ctx.run, p) });
     panel.__care = body;
     body.render(panel);
   },
@@ -7254,7 +7294,7 @@ registerAskRenderer('prototype', {
     const home = readOnly && r && r.pipelineId ? stopHomeFor(r.pipelineId, repaint, pq.id) : null;
     const marked = home && Array.isArray(SLICE_INFO.get(r.pipelineId)?.owns);
     const answerHref = marked && home.featureId && !home.threadId ? groupHrefOf({ groupKind: 'feature', groupId: home.featureId }) : null;
-    panel.__proto = renderPrototypeBody(panel, pq, { ...stepDeps(ctx, pq), readOnly, ...(answerHref ? { answerHref } : {}), confirm: confirmModal, submit: (p) => stepPost(ctx.run, p),
+    panel.__proto = renderPrototypeBody(panel, pq, { ...stepDeps(ctx, pq), ...stepStopDeps(ctx, pq, panel), readOnly, ...(answerHref ? { answerHref } : {}), confirm: confirmModal, submit: (p) => stepPost(ctx.run, p),
       reduced: () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches),
       subscribe: (msg, fn) => { if (state.ws && state.wsReady) state.ws.send(JSON.stringify(msg)); return onPrototypeFrame(fn); } });
     // A repaint (disposeQpanel) ends the live build's frame subscription and its animation.
@@ -7271,8 +7311,8 @@ registerAskRenderer('plan', {
   render: (panel, pq, ctx) => (pq.stop
     ? renderGateCard(panel, pq, { ...stepDeps(ctx, pq), ...stopDeps(ctx, pq, panel), tagLevel, submit: (p) => stepPost(ctx.run, p) })
     : pq.plan && pq.plan.outline
-    ? renderOutlineBody(panel, pq, outlineBodyDeps(ctx))
-    : renderPlanBody(panel, pq, planBodyDeps(ctx))),
+    ? renderOutlineBody(panel, pq, { ...outlineBodyDeps(ctx), ...stepStopDeps(ctx, pq, panel) })
+    : renderPlanBody(panel, pq, { ...planBodyDeps(ctx), ...stepStopDeps(ctx, pq, panel) })),
   setErrors: (panel, errors) => { if (panel && panel.__plan) panel.__plan.setErrors(errors); },
 });
 
@@ -7301,8 +7341,33 @@ function stopDeps(ctx, pq, panel) {
   const info = r && r.pipelineId ? sliceInfoFor(r.pipelineId, repaint) : null;
   const held = info && info.stop && info.stop.held ? { value: info.stop.value } : null;
   const pick = typeof panel.__stopPick === 'string' ? panel.__stopPick : null;   // the person's pick across a repaint
-  return { readOnly: !small && runScreen, ...(small && runScreen ? { runPage: true } : {}), ...(small ? { findings: true } : {}), ...(held ? { held } : {}), ...(pick ? { pick } : {}),
+  if (small) panel.__stopRepaint = repaint; else delete panel.__stopRepaint;      // run 7: the lead's wording lands later
+  return { readOnly: !small && runScreen, describe: small, plain: small && stopLead.plain(), runTitle: (r && r.title) || '', ...(small && runScreen ? { runPage: true } : {}), ...(small ? { findings: true } : {}), ...(held ? { held } : {}), ...(pick ? { pick } : {}),
     ...(small && info?.stop?.refused ? { refused: info.stop.refused } : {}) };   // slice 3 (D11): why a held answer was not sent
+}
+
+/** Slice 9 (D7): a marked run's Start, Requirements, Prototype and Split steps draw the shared stop anatomy with the
+ *  flag on. Only the Prototype's remark stop has two wordings, so only it repaints when the lead's wording lands. */
+function stepStopDeps(ctx, pq, panel) {
+  const r = ctx.run;
+  const on = flagOn('shaperSmallRuns') && smallRunsAsk(pq);
+  if (on && pq.kind === 'prototype' && pq.prototype?.moment === 'remark') panel.__stopRepaint = () => { if (panel.isConnected && r.pendingQuestion === pq) renderQpanel(r, panel.parentElement); };
+  else delete panel.__stopRepaint;
+  return on ? { describe: true, plain: stopLead.plain() } : {};
+}
+
+/** Run 7: the one lead the stop cards word themselves for; a change of wording repaints every open stop once. */
+const stopLead = createStopLead({ onChange: repaintOpenStops });
+if (flagOn('shaperSmallRuns')) void stopLead.refresh();
+onFlagChange('shaperSmallRuns', (on) => { if (on) void stopLead.refresh(); });
+function repaintOpenStops() {
+  for (const panel of document.querySelectorAll('.qpanel')) {
+    if (!panel.isConnected || typeof panel.__stopRepaint !== 'function') continue;
+    if (panel.__stopBusy) panel.__stopStale = true; else panel.__stopRepaint();   // a busy panel repaints when its post settles
+  }
+  repaintStopHosts();   // slice 8: the feature controls' held and stopped stops, and a failed line's stop
+  scheduleRunsPaint();  // slice 11: the Runs list's next step lines read the same wording
+  if (flagOn('shaperSmallRuns')) rdRepaintOpen();   // slice 8 (D8): the open run page's head words a held answer in the same wording
 }
 
 /** A stop's held state as read from its slice info (and, slice 3, a refused held answer's reason): '' when neither. */
@@ -7358,6 +7423,8 @@ function repaintStopPanel(r, panel) {
     ? (a.matches?.('.qopt') ? { tile: a.dataset.value } : a.matches?.('[data-qpanel-submit]') ? { go: true } : null) : null;
   panel.__stopPick = sel && !sel.dataset.preset ? sel.dataset.value : null;
   try { renderQpanel(r, panel.parentElement); } finally { delete panel.__stopPick; }
+  const screen = panel.closest('[data-presentation="panel"], #run-detail');
+  if (screen) paintShaperWait(screen, r);   // slice 8: a held answer lifts the Shaper wait fold, a refused one brings it back
   const cur = document.activeElement;
   if (!had || (cur && cur !== document.body && cur.isConnected)) return;
   const target = had.tile ? [...panel.querySelectorAll('.qopt')].find((t) => t.dataset.value === had.tile) : panel.querySelector('[data-qpanel-submit]');
@@ -13050,7 +13117,15 @@ async function openAgentEdit(card, a) {
   });
   pane.__agentBase = agentEditSnap(pane);   // what "unsaved changes" is measured against (agentEditDirty)
   pane.hidden = false;
-  pane.querySelector('.agent-edit-cancel').onclick = () => { disposeAgentForm(pane); pane.hidden = true; };
+  // The editor is open: a second Edit would only repaint it from disk and drop the unsaved work, so it hides until
+  // Cancel / Save closes the pane.
+  const editBtn = card.querySelector('.agent-edit');
+  editBtn.hidden = true;
+  // Cancel is the explicit discard: in the agent sheet it closes the sheet (no confirm), elsewhere only the pane.
+  pane.querySelector('.agent-edit-cancel').onclick = () => {
+    disposeAgentForm(pane); pane.hidden = true; editBtn.hidden = false;
+    if (wfvSheet === 'agent') wfvGoCanvas();
+  };
   // #555: a refusal is a card alert directly above this row of buttons.
   pane.querySelector('.agent-edit-save').closest('.actions')?.setAttribute('data-card-actions', '');
   pane.querySelector('.agent-edit-save').onclick = () => saveAgentEdit(card, a, pane);
@@ -13082,6 +13157,7 @@ async function saveAgentEdit(card, a, pane) {
   const { data } = r;
   disposeAgentForm(pane);   // the editors' highlight debounce must not outlive a pane loadAgentsView() replaces
   pane.hidden = true;
+  card.querySelector('.agent-edit').hidden = false;
   invalidateAgentCaches();
   // The save SUCCEEDED. `updatedVariants` is the workspace variants this port
   // change was propagated into (a success); `warnings` names the saved pipelines
@@ -13093,14 +13169,10 @@ async function saveAgentEdit(card, a, pane) {
   parts.push(...warns);
   setAgentsMsg(parts.join(' '), warns.length ? 'warn' : 'ok');
   await loadAgentsView();
-  // The agent sheet then shows the saved agent: its address (no longer …/edit), its card unfolded, the focus on its
-  // Edit — loadAgentsView replaced the focused card, and on <body> Escape no longer reaches the sheet. Not when the
-  // sheet closed or moved to another agent during the PUT (the teardown clears agentSheetKey).
+  // The agent sheet then closes, as Cancel does — the toast says it saved, and wfvCloseSheet hands the focus back to
+  // the opener. Not when the sheet closed or moved to another agent during the PUT (the teardown clears agentSheetKey).
   if (state.agentSheetKey !== a.key) return;
-  try { window.history.replaceState(null, '', `#workflows/agents/${a.key}`); } catch { /* sandboxed */ }
-  const fresh = [...el.agentsList.querySelectorAll('.agent-card')].find((c) => c.dataset.agentKey === a.key);
-  if (fresh) toggleAgentDetail(fresh);
-  wfvRefocus(fresh && fresh.querySelector('.agent-edit'));
+  wfvGoCanvas();
 }
 
 if (el.agentsList) {
@@ -13531,7 +13603,7 @@ async function projSyncNow(key) {
   repaint();
   let synced = false;
   try { await postProjectSync(key); synced = true; } catch (e) {   // the bar keeps its last state
-    notify({ tone: 'err', title: 'Sync failed', detail: e.message, key: `sync-${key}` });
+    notify({ tone: 'err', title: 'Sync failed', detail: e.message, key: `sync-${key}`, subject: projectSubject(key) });
   }
   projSyncBusy.delete(key);
   const slot = repaint();
@@ -13748,7 +13820,7 @@ async function syncChipNow(key, btn) {
   btn.disabled = true;
   btn.classList.add('busy');
   try { await postProjectSync(key); } catch (e) {   // the chip keeps its last state
-    notify({ tone: 'err', title: 'Sync failed', detail: e.message, key: `sync-${key}` });
+    notify({ tone: 'err', title: 'Sync failed', detail: e.message, key: `sync-${key}`, subject: projectSubject(key) });
   }
   // The chip was repainted (a new button) on success; this one only matters on failure.
   btn.disabled = false;
@@ -13769,7 +13841,7 @@ async function openChipSyncDialog(key, opener) {
     fallbackFocus: () => document.querySelector(`.pl-item[data-key="${cssEscape(key)}"] .pl-row`),
     onSync: async () => {
       try { return await postProjectSync(key); } catch (e) {
-        notify({ tone: 'err', title: 'Sync failed', detail: e.message, key: `sync-${key}` });
+        notify({ tone: 'err', title: 'Sync failed', detail: e.message, key: `sync-${key}`, subject: projectSubject(key) });
         return null;
       }
     },
@@ -14648,7 +14720,7 @@ const PD_TABS = [
   { key: 'overview', label: 'Overview', level: 'simple', badge: () => null, visible: () => true, build: (sec, key) => buildPdOverview(sec, key) },
   { key: 'team', label: 'Team', level: 'expert', badge: () => null, visible: () => true, build: (sec, key) => buildPdTeam(sec, key) },
   { key: 'memory', label: 'Memory', level: 'advanced', badge: () => null, visible: () => true, build: (sec, key) => buildPdMemory(sec, key) },
-  { key: 'settings', label: 'Settings', level: 'advanced', badge: () => null, visible: () => true, build: (sec, key) => buildPdSettings(sec, key) },
+  { key: 'settings', label: 'Settings', level: 'simple', badge: () => null, visible: () => true, build: (sec, key) => buildPdSettings(sec, key) },
   { key: 'mcp', label: 'Sets', level: 'advanced', badge: () => null, visible: () => true, build: (sec, key) => buildPdMcp(sec, key) },
   { key: 'actions', needsGit: true, label: 'Actions', level: 'advanced', badge: () => null, visible: () => true, build: (sec, key) => buildPdActions(sec, key) },
   // Git event automations (#711): shown while the gitAutomations flag is on (read when the page opens).
@@ -14722,8 +14794,6 @@ function buildPdOverview(sec, key) {
   if (projectKind(p) !== 'folder') grid.appendChild(pdBranchCard('branch', 'Branch'));
 
   const rows = projectHistoryRows(key);
-  const fam = { done: 0, paused: 0, stopped: 0, error: 0 };
-  for (const r of rows) { const f = histStatusMeta(r).family; if (f in fam) fam[f] += 1; }
   const live = [...runs.values()].filter((r) => r && r.projectDir === p.path && (r.status === 'running' || r.status === 'starting')).length;
   if (!rows.length && !live) {
     // Nothing to count yet: one wide card that says so and starts the first run, not "0" beside "—".
@@ -14732,16 +14802,13 @@ function buildPdOverview(sec, key) {
     const start = document.createElement('button');
     start.type = 'button';
     start.className = 'btn btn-sm pd-ov-act pd-ov-start';
-    start.textContent = 'Start one';
+    setRunButton(start, 'Start one');
     start.disabled = !p.exists;
     start.addEventListener('click', () => { newPipelineForProject(key); });
     card.appendChild(start);
     grid.appendChild(card);
   } else {
-    // Only the counts that are not zero: "10 done · 2 error", never five zeros.
-    const parts = Object.entries(fam).filter(([, n]) => n).map(([f, n]) => `${n} ${f}`);
-    if (live) parts.push(`${live} running now`);
-    grid.appendChild(pdStatCard('runs', 'Runs', String(rows.length), parts.join(' · ')));
+    grid.appendChild(pdStatCard('runs', 'Runs', String(rows.length), projectRunsLine(rows, live)));
     let last = null;
     for (const r of rows) { const t = histTs(r.startedAt || r.mtime); if (!last || t > last.t) last = { t, r }; }
     if (last) {
@@ -14884,10 +14951,11 @@ function buildPdSettings(sec, key) {
   if (!p) return;
   const host = document.createElement('div'); host.className = 'pd-settings'; sec.appendChild(host);
   mountProjectSettings(host, { projectKey: p.key, projectDir: p.path, onTest: testModelRow, confirm: (o) => confirmModal({ ...o, danger: true }) });
-  const brief = document.createElement('div'); brief.className = 'pd-house-brief'; sec.appendChild(brief);
+  // At Simple the tab shows Chat runs: source branch only (project-settings-view tags its own cards).
+  const brief = tagLevel(document.createElement('div'), 'advanced'); brief.className = 'pd-house-brief'; sec.appendChild(brief);
   mountHouseBrief(brief, { projectKey: p.key });
-  sec.appendChild(buildPdNightCard(p));
-  sec.appendChild(buildReadinessSettingsCard(p.key));
+  sec.appendChild(tagLevel(buildPdNightCard(p), 'advanced'));
+  sec.appendChild(tagLevel(buildReadinessSettingsCard(p.key), 'advanced'));
 }
 
 // The project's Away mode layer (project_config.extra.nightMode): fields set here beat the
@@ -15397,6 +15465,8 @@ function openProjectAddModal(path, { mode = 'folder', onAdded = null } = {}) {
   el.projAddLocation.value = '';
   el.projAddLocation.title = '';
   projAddProbed = null;
+  projAddProbedVcs = null;
+  if (el.projAddSourceBranch) el.projAddSourceBranch.value = DEFAULT_CHAT_SOURCE_BRANCH;
   // A clone still running from an earlier open is not this open's: its project is never reported to onAdded.
   projAddOnAdded = typeof onAdded === 'function' && !cloneFollow ? onAdded : null;
   if (el.projCloneUrl) {
@@ -15434,6 +15504,7 @@ let projAddRefused = false;  // the live check refused: Create project / Add pro
 let projAddSeq = 0;          // the live check's sequence: a stale answer is dropped
 let projAddTimer = null;
 let projAddProbed = null;    // the folder path the probe last answered for: Folder's Add waits for it
+let projAddProbedVcs = null; // the probed folder's vcs ('git' | 'none' | null), as the detect row shows it
 let projAddAutoName = '';   // the Name the Folder path proposed: a name typed over it is the user's and stays
 let projAddAction = null;   // #693: the Folder pane's Add <root> / Open <name> action, or null
 
@@ -15461,6 +15532,7 @@ function setProjAddMode(mode) {
   el.projAddFolderPane.hidden = !isFolder;
   el.projAddClonePane.hidden = !isClone;
   el.projAddGitRow.hidden = !isNew;          // Folder shows it from the detect row
+  syncProjAddSourceBranch();
   el.projAddSave.textContent = isNew ? 'Create project' : isClone ? 'Clone and add' : 'Add project';
   setProjAddMsg(isClone && cloneFollow ? `Cloning ${cloneFollow.url} …` : '');
   setProjAddRefused(false);                  // also syncs the controls (a running clone locks the Clone tab)
@@ -15483,6 +15555,35 @@ function setProjAddRefused(on) {
 /** Use git rides the request only while its row shows and git is here. */
 function projAddGitOn() {
   return !el.projAddGitRow.hidden && gitOn() && el.projAddGit.checked;
+}
+
+/** Chat runs: source branch shows only for a project that will use git: a clone, Use git on, or a folder that is a
+ *  repository. Like the Use git row, git missing hides it (data-needs-git). */
+function syncProjAddSourceBranch() {
+  if (!el.projAddSourceBranchField) return;
+  el.projAddSourceBranchField.hidden = !(projAddMode === 'clone' || projAddGitOn() || (projAddMode === 'folder' && projAddProbedVcs === 'git'));
+}
+
+/** The pick as a request field: only while the field shows, and only when it differs from the default, so a project
+ *  added without a pick keeps no value of its own. */
+function projAddSourceBranchBody() {
+  if (!el.projAddSourceBranchField || el.projAddSourceBranchField.hidden || !gitOn()) return {};
+  const value = el.projAddSourceBranch.value;
+  return value === DEFAULT_CHAT_SOURCE_BRANCH ? {} : { chatSourceBranch: value };
+}
+
+/** The field's words, from the shared module (the HTML shell is empty). */
+function fillProjAddSourceBranch() {
+  const field = el.projAddSourceBranchField;
+  if (!field) return;
+  field.querySelector('label').textContent = CHAT_SOURCE_BRANCH_SETTING;
+  field.querySelector('.hint').textContent = CHAT_SOURCE_BRANCH_INFO;
+  el.projAddSourceBranch.replaceChildren(...CHAT_SOURCE_BRANCH_MODES.map((m) => {
+    const opt = document.createElement('option');
+    opt.value = m; opt.textContent = CHAT_SOURCE_BRANCH_LABELS[m];
+    return opt;
+  }));
+  el.projAddSourceBranch.value = DEFAULT_CHAT_SOURCE_BRANCH;
 }
 
 function scheduleProjAddCheck(ms = PROBE_DEBOUNCE_MS) {
@@ -15555,6 +15656,8 @@ function paintProjAddDetect(p) {
   setProjAddRefused(m.refused);
   el.projAddGitRow.hidden = !m.useGit;
   if (!m.useGit) el.projAddGit.checked = false;
+  projAddProbedVcs = p?.vcs ?? null;
+  syncProjAddSourceBranch();
   // #693: a nested folder offers its repository root (or the registered root's page); a worca-made nested repo says how to fix it.
   projAddAction = m.action || null;
   if (el.projAddRoot) {
@@ -15591,6 +15694,7 @@ let clonePoll = null;
 function syncProjAddControls() {
   const cloning = !!cloneFollow;
   for (const n of [el.projCloneUrl, el.projCloneBranch, el.projCloneName]) if (n) n.disabled = projAddBusy || cloning;
+  if (el.projAddSourceBranch) el.projAddSourceBranch.disabled = projAddMode === 'clone' && (projAddBusy || cloning);
   if (el.projAddTabs) for (const t of el.projAddTabs.querySelectorAll('.md-tab')) t.disabled = projAddBusy;
   // A refused live check (New's name, Folder's path) keeps Create project / Add project off too.
   if (el.projAddSave) el.projAddSave.disabled = projAddBusy || (projAddMode === 'clone' && cloning) || projAddRefused;
@@ -15608,6 +15712,7 @@ async function saveProjectClone() {
   const name = el.projCloneName.value.trim();
   if (branch) body.branch = branch;
   if (name) body.name = name;
+  Object.assign(body, projAddSourceBranchBody());
   projAddBusy = true;
   syncProjAddControls();
   setProjAddMsg(`Cloning ${url} …`);
@@ -15714,7 +15819,7 @@ async function saveProjectNew() {
     const res = await fetch('/api/projects/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, ...(useGit ? { useGit: true } : {}) }),
+      body: JSON.stringify({ name, ...(useGit ? { useGit: true } : {}), ...projAddSourceBranchBody() }),
     });
     const data = await safeJson(res);
     if (!res.ok) {
@@ -15758,7 +15863,7 @@ async function saveProjectAdd() {
     const res = await fetch('/api/projects', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, path, ...(useGit ? { useGit: true } : {}) }),
+      body: JSON.stringify({ name, path, ...(useGit ? { useGit: true } : {}), ...projAddSourceBranchBody() }),
     });
     const data = await safeJson(res);
     if (!res.ok) { setProjAddMsg(data.error || `HTTP ${res.status}`, 'err'); return; }
@@ -16069,9 +16174,10 @@ if (el.projAddSave) {
     if (el.projAddName.value === projAddAutoName) { projAddAutoName = basenameOf(el.projAddPath.value.trim()) || ''; el.projAddName.value = projAddAutoName; }
     scheduleProjAddCheck();
   });
-  el.projAddGit.addEventListener('change', () => { if (projAddMode === 'new') scheduleProjAddCheck(0); });
+  fillProjAddSourceBranch();
+  el.projAddGit.addEventListener('change', () => { syncProjAddSourceBranch(); if (projAddMode === 'new') scheduleProjAddCheck(0); });
   // git found or lost while New or the Folder pane (with a path) shows: re-check, so the No git chip and Use git follow (S61).
-  onGitFlip(() => { if (!el.projectAddModal.classList.contains('hidden') && (projAddMode === 'new' || (projAddMode === 'folder' && el.projAddPath.value.trim()))) scheduleProjAddCheck(0); });
+  onGitFlip(() => { syncProjAddSourceBranch(); if (!el.projectAddModal.classList.contains('hidden') && (projAddMode === 'new' || (projAddMode === 'folder' && el.projAddPath.value.trim()))) scheduleProjAddCheck(0); });
   const browseProjAddInWorca = () => openFolderBrowser(el.projAddPath.value.trim(), fillProjAdd, {
     multiple: true, onSelectMany: (paths) => projectsViewPicks(paths, { fill: fillProjAdd }),
   });
@@ -17116,7 +17222,6 @@ async function loadSettings() {
     paintTagDimsSettings(data);
     paintNightSettings(data);
     paintSyncSettings(data);
-    paintChatRunsSettings(data);
     paintNetworkWaitSettings(data);
     paintRunLimitsSettings(data);
     paintSmartNamingSettings(data);
@@ -18020,32 +18125,6 @@ document.getElementById('syncDefaultsSave')?.addEventListener('click', saveSyncD
 document.getElementById('syncDefaultsReset')?.addEventListener('click', (e) => postSyncDefaults(
   { sync: null }, { button: e.currentTarget, gate: false, busy: 'Resetting…', done: 'Reset' }));
 settingsCardDirty('syncDefaultsSave');
-
-// Settings › Runs › Chat runs: source branch — which branch a chat run card starts from when the chat names none.
-// The card's words all come from the shared module (the HTML shell is empty), so the card, the chat and the server agree.
-function paintChatRunsSettings(data) {
-  const card = document.getElementById('chat-runs-settings-card');
-  const sel = document.getElementById('chatRunsSourceBranch');
-  if (!card || !sel) return;
-  card.querySelector('h2').textContent = CHAT_SOURCE_BRANCH_SETTING;
-  card.querySelector(`label[for="chatRunsSourceBranch"]`).textContent = CHAT_SOURCE_BRANCH_ROW;
-  const tip = document.getElementById('chatRunsInfo');
-  tip.setAttribute('aria-label', `About ${CHAT_SOURCE_BRANCH_SETTING}`);
-  tip.querySelector('.tip-content').textContent = CHAT_SOURCE_BRANCH_INFO;
-  if (sel.options.length !== CHAT_SOURCE_BRANCH_MODES.length) {
-    sel.replaceChildren(...CHAT_SOURCE_BRANCH_MODES.map((m) => {
-      const opt = document.createElement('option');
-      opt.value = m; opt.textContent = CHAT_SOURCE_BRANCH_LABELS[m];
-      return opt;
-    }));
-  }
-  sel.value = normalizeChatSourceBranch(data && data.chat && data.chat.sourceBranch);
-  settingsCardPainted('chatRunsSave');
-}
-document.getElementById('chatRunsSave')?.addEventListener('click', (e) => postSettingsCard(
-  { chat: { sourceBranch: document.getElementById('chatRunsSourceBranch').value } },
-  { card: document.getElementById('chat-runs-settings-card'), paint: paintChatRunsSettings, dirty: settingsCardDirty('chatRunsSave'), button: e.currentTarget }));
-settingsCardDirty('chatRunsSave');
 
 // Settings › Runs › Wait for the network (network-wait.mjs).
 function paintNetworkWaitSettings(data) {
@@ -19331,7 +19410,7 @@ function createMemoryController({ host, msgEl, scopeKey, hostProject = null, nav
     if (!name) return;
     const ok = await confirmModal({
       title: 'Delete memory file',
-      message: `Delete “${name}.md”? A snapshot stays in this scope's History, so it can be restored.`,
+      message: `Delete “${name}.md”? A snapshot stays in this scope's History. Restoring it puts the whole scope back as it is now, not only this file.`,
       confirmLabel: 'Delete', danger: true,
     });
     if (!ok) return;
@@ -19868,6 +19947,7 @@ function destroyActionsIn(root) {
 // ---- running actions: sidebar card, header pill, tab dots, History badges ----
 /** Called after every refresh of state.actionsRunning: the tool panel's Browser tabs and its + page (issue 1064). */
 const runningActionsListeners = new Set();
+const runPrListeners = new Set();   // run-pr-changed: a run's PR was recorded or changed state
 async function refreshRunningActions() {
   const r = await actionsCall('GET', '/api/actions/running');
   if (r.ok && Array.isArray(r.data)) state.actionsRunning = r.data;
@@ -21121,7 +21201,7 @@ async function saveJobs(btn) {
   syncRunEngine(j.settings);
   reportStatus(el.modelsJobsMsg, 'form-msg', 'Saved.', 'ok');
   renderJobsTab();
-  refreshGuideLine();   // the composer's Guide tooltip names the model just picked
+  refreshGuideLine();   // the composer's Refiner tip names the model just picked
 }
 
 /** The tab's clicks (one delegate on #jobs-root): the harness tiles, Default for new runs, the role tiles and row
@@ -25047,8 +25127,8 @@ function readHistoryCache() {
 function writeHistoryCache(pipelines, ghAvailable, adoAvailable) {
   try {
     const slim = pipelines.slice(0, HISTORY_CACHE_MAX)
-      .map(({ pr, retainedWork, ...rest }) => (Array.isArray(rest.members)
-        ? { ...rest, members: rest.members.map(({ pr: _memberPr, ...m }) => m) }   // live per-member PRs too
+      .map(({ pr, prUnknown, retainedWork, ...rest }) => (Array.isArray(rest.members)
+        ? { ...rest, members: rest.members.map(({ pr: _memberPr, prUnknown: _memberUnknown, ...m }) => m) }   // live per-member PRs too
         : rest)); // never persist live PR or retention facts
     localStorage.setItem(HISTORY_CACHE_KEY, JSON.stringify(
       { v: HISTORY_CACHE_VER, ts: Date.now(), ghAvailable: !!ghAvailable, adoAvailable: !!adoAvailable, pipelines: slim }));
@@ -25060,12 +25140,13 @@ function writeHistoryCache(pipelines, ghAvailable, adoAvailable) {
 // "Ready to ship" words do not drop to "Finished" and back on every reload. Returns `next`.
 function carryHistoryPr(next) {
   const prev = new Map();
-  for (const r of state.historyAll || []) if (r && r.pr !== undefined) prev.set(`${r.projectKey}/${r.id}`, r.pr);
+  for (const r of state.historyAll || []) if (r && r.pr !== undefined) prev.set(`${r.projectKey}/${r.id}`, r);
   if (!prev.size) return next;
   for (const r of next) {
     if (!r || r.pr !== undefined) continue;
     const key = `${r.projectKey}/${r.id}`;
-    if (prev.has(key)) r.pr = prev.get(key);
+    const was = prev.get(key);
+    if (was) { r.pr = was.pr; setPrUnknown(r, was.prUnknown); }
   }
   return next;
 }
@@ -25185,15 +25266,23 @@ function cssEscape(s) {
 // Apply a batch item's per-member PRs onto a workspace row (by memberKey).
 function applyWsMemberPrs(row, members) {
   if (!row || !Array.isArray(row.members) || !Array.isArray(members)) return;
-  const byKey = new Map(members.filter((m) => m && m.memberKey).map((m) => [m.memberKey, m.pr || null]));
-  for (const m of row.members) if (byKey.has(m.memberKey)) m.pr = byKey.get(m.memberKey);
+  const byKey = new Map(members.filter((m) => m && m.memberKey).map((m) => [m.memberKey, m]));
+  for (const m of row.members) {
+    const got = byKey.get(m.memberKey);
+    if (got) { m.pr = got.pr || null; setPrUnknown(m, got.prUnknown); }
+  }
 }
 
-function patchHistoryPr({ projectKey, id, pr, members }) {
+// "PR status unknown" travels beside `pr: null` and is present only as true: any later answer clears it.
+function setPrUnknown(x, unknown) {
+  if (unknown === true) x.prUnknown = true; else delete x.prUnknown;
+}
+
+function patchHistoryPr({ projectKey, id, pr, members, prUnknown }) {
   // 1) Update the in-memory model (by id AND projectKey): the Runs row's word and a
   //    later repaint read it from here. A workspace item also carries its per-member PRs.
   const row = state.historyAll.find((r) => r && r.id === id && r.projectKey === projectKey);
-  if (row) { row.pr = pr || null; applyWsMemberPrs(row, members); }
+  if (row) { row.pr = pr || null; setPrUnknown(row, prUnknown); applyWsMemberPrs(row, members); }
 
   // 2) Keep an OPEN detail screen for this run in step.
   hdSyncPr(projectKey, id, row);
@@ -26440,6 +26529,21 @@ const HIST_STATUS_FAMILY = {
   error: 'error', failed: 'error',
   paused: 'paused', pausing: 'paused', interrupted: 'paused',
 };
+/** The project page Runs card's line: "10 done · 2 error · 1 running now", only the counts that are not zero. A run
+ *  going now is counted once, by `live` ("running now"): its history row is left out of the status counts, where
+ *  histStatusMeta would file it under the amber paused family it shares for its colour. */
+function projectRunsLine(rows, live) {
+  const fam = { done: 0, paused: 0, stopped: 0, error: 0 };
+  for (const r of rows) {
+    const s = String((r && r.status) || '').toLowerCase();
+    if (!HIST_STATUS_FAMILY[s] && ((r && r.live) || s === 'running' || s === 'starting')) continue;
+    const f = histStatusMeta(r).family;
+    if (f in fam) fam[f] += 1;
+  }
+  const parts = Object.entries(fam).filter(([, n]) => n).map(([f, n]) => `${n} ${f}`);
+  if (live) parts.push(`${live} running now`);
+  return parts.join(' · ');
+}
 function histStatusMeta(p) {
   const s = String((p && p.status) || '').toLowerCase();
   const family = HIST_STATUS_FAMILY[s]
@@ -27371,7 +27475,7 @@ function openShipItGroupModal(view, { opener = null, refocus = null } = {}) {
       if (!res.ok) throw Object.assign(new Error((out && out.error) || `HTTP ${res.status}`), { prs: out && out.prs });
       posting = false;
       done(true);
-      notify({ tone: 'ok', title: PR_CREATED });
+      notify(shipNotice(out));
       // D20: repaint first, then focus the control that replaced Create PR (never leave focus on <body>).
       await Promise.all([loadRunGroups(), schedulesView.load()]).catch(() => {});
       paintGroupPageNow();
@@ -27401,7 +27505,8 @@ async function groupShipBase(pipelineId, projectKey) {
 }
 /** D20: after a group page ship, focus the slot's control, else the status line. */
 function focusGroupHead() {
-  const card = document.querySelector('#group-detail .gpage-card');
+  const gp = document.querySelector('#group-detail .gpage');
+  const card = gp ? showCard(gp) : null;   // R-po-1 (D12): from another tab, Overview is selected first
   if (!card) return;
   const slot = card.querySelector('.rd-pr-slot');
   const ctl = slot && !slot.hidden ? slot.querySelector('button, a') : null;
@@ -27410,14 +27515,17 @@ function focusGroupHead() {
   if (!ctl) target.setAttribute('tabindex', '-1');
   target.focus({ preventScroll: true });
 }
+/** D20: focus a Ship card's first control, else the card itself. */
+function focusShipCard(at) {
+  const ctl = at.querySelector('a, button:not([disabled])');
+  if (!ctl) at.setAttribute('tabindex', '-1');
+  (ctl || at).focus({ preventScroll: true });
+}
 /** D20: after a Ship card ship, focus the card (it repaints as shipped), else its re-rendered copy. */
 const shipCardRefocus = (featureId, card) => () => {
   const at = card && card.isConnected ? card
     : [...document.querySelectorAll('[data-ship-feature]')].find((n) => n.dataset.shipFeature === featureId);
-  if (!at) return;
-  const ctl = at.querySelector('a, button:not([disabled])');
-  if (!ctl) at.setAttribute('tabindex', '-1');
-  (ctl || at).focus({ preventScroll: true });
+  if (at) focusShipCard(at);
 };
 /** The feature's dialog view, from GET /api/shape/features/:id (ship.suggested / linesAdded / hint). */
 async function openFeatureShip(featureId, { opener = null, card = null } = {}) {
@@ -27435,6 +27543,7 @@ async function openFeatureShip(featureId, { opener = null, card = null } = {}) {
     // the flag on (the server refuses it otherwise).
     all: f.slices.map((s) => ({ position: s.index, pr: s.pr || null })), oneOk: flagOn('shaperSmallRuns'),
     carried: (sr && sr.carried) || [],               // slice 5 (D11): the carried runs' lines, named while Stacked is picked
+    followUps: sr?.followUps?.length || 0, followUpsStackedOff: !!sr?.followUpsStackedOff,   // slice 17 (D12): the Follow-ups row
     // Feature D1: stacked stays a small-runs feature's pick, so the size hint (which may suggest One) is left out.
     hint: f.ship && f.ship.smallRuns ? '' : shipReason(f.ship && f.ship.suggested, f.ship && f.ship.linesAdded), release: (f.ship && f.ship.hint) || null },
     { opener, refocus: card ? shipCardRefocus(f.id, card) : focusGroupHead });
@@ -27472,7 +27581,11 @@ async function groupShip(row, slot, btn = null) {
   if (viaSlot) paintPrCta(slot, { state: 'pending' });
   if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
   // Where Cancel returns focus: the head button, else the slot's Create PR as the repaint rebuilds it.
-  const opener = btn || { isConnected: true, focus: () => { const c = slot && slot.querySelector('button'); if (c) c.focus(); } };
+  const opener = btn || { isConnected: true, focus: () => {
+    const gp = slot && slot.closest('.gpage');
+    if (gp) showCard(gp);                                 // R-po-1 (D12): the card's Create PR, never a hidden one
+    const c = slot && slot.querySelector('button'); if (c) c.focus();
+  } };
   try {
     if (row.groupKind === 'feature') await openFeatureShip(row.groupId, { opener });
     else if (row.groupKind === 'user') openUserGroupShip(row, { opener });
@@ -28078,10 +28191,12 @@ function hdRunEngine(record, data) {
 /** The pipeline's run in this tab that stands for the record (hdPipelineRun: its live run, else the newest one that
  *  ended, which a History row still reading `running` or `paused` has not caught up with), else the saved row. */
 const hdModelRun = (record, data) => { const r = hdPipelineRun(record); return r ? rdModelRun(r) : histRun(record, data && data.state); };
-/** The run-model state of a saved run, the one the Runs list and hdChip read (ready, in-review, merged, needs-you ...). */
-function hdDoneState(record, data) {
+/** A finished saved run's header word, from the run model the Runs list and hdChip read (Ready to ship, In review,
+ *  Merged, Needs you). A PR status never read is the model's own word, never "Ready to ship". */
+function hdDoneWord(record, data) {
   const rec = (state.historyAll || []).find((x) => x.id === record.id) || record;
-  return runModel(hdModelRun(rec, data), { memo: memoFor(record.id) }).state;
+  const m = runModel(hdModelRun(rec, data), { memo: memoFor(record.id) });
+  return m.prUnknown ? m.word : doneStatusWord(m.state);
 }
 /** Runs redesign slice 4 (D4): the finished page's bar buttons, decided by the run model. */
 function paintHdActions(screen, record, data) {
@@ -28348,7 +28463,19 @@ async function paintHdPublish(screen, record, data) {
   // What is shown stays while the state is read again (hdSyncPr repaints this seconds after the page paints): the
   // head's button row is laid out around this button, so hiding it for the read's round trip shifts the other
   // buttons under the pointer and back. Only an answer, or a gate that needs no read, changes it.
-  const none = () => { btn.hidden = true; note.hidden = true; };
+  // Issue 1692: a single run's answer is the card's (run-head.mjs: the branch row's words, the head's Publish). These
+  // two nodes then show only for a workspace, and for a run whose card has no route (CSS, by data-scope).
+  const single = record.target !== 'workspace';
+  btn.dataset.scope = note.dataset.scope = single ? 'run' : 'workspace';
+  const toCard = (members) => {
+    const m = single && members[0] ? members[0] : null;
+    const next = m ? { state: m.state === 'unpublished' || m.state === 'moved' ? m.state : 'published', remote: m.remote || '' } : null;
+    const was = JSON.stringify(screen._headPublish || null);
+    screen._headPublish = next;
+    screen._headPublishMembers = m ? members : [];
+    if (was !== JSON.stringify(next)) paintHdHead(screen, hdCurrentRecord(record), data);
+  };
+  const none = () => { btn.hidden = true; note.hidden = true; toCard([]); };
   if (!(gitOn() && isGitRun(hdRunOf(record, data)))) return none();
   const status = String((data && data.state && data.state.status) || record.status || '').toLowerCase();
   if (!PUBLISH_FINISHED.has(status) || !record.id) return none();
@@ -28370,6 +28497,7 @@ async function paintHdPublish(screen, record, data) {
   } catch { /* no answer: nothing to offer */ }
   if (gen !== publishPaintGen) return;              // a newer paint decides
   if (!members.length) return none();
+  toCard(members);
   const pub = members.filter((m) => m.remote && m.state !== 'unpublished');
   if (pub.length) {
     note.textContent = record.target === 'workspace'
@@ -28537,10 +28665,10 @@ function paintHdFacts(screen, record, data) {
   // A Folder run counts its copy's changes (P1), never a git summary.
   const folder = hdWorkMode(record, data) === 'folder';
   const fc = folder ? changesCounts(hdChangesOf(record, data) || { state: 'pending' }) : null;
-  // The run time is the saved elapsed clock (an old run: its summed time); the sum itself is agent time.
+  // The run time is the saved elapsed clock (an old run: its summed time).
   const activeMs = runHeadlineMs(st) ?? liveTotalMs(st.steps, 0);
   const tags = costTagsFact(st.tags, record && record.projectDir, () => { if (screen.isConnected) paintHdGlance(screen, record, data); }, record && record.target);
-  paintGlanceFacts(glance, { summary: folder ? null : (s || null), changes: fc, diffHref: `#${hdHash({ projectKey: record.projectKey, id: record.id }, 'details', 'diff')}`, activeMs, agentMs: st.totalActiveMs, cost: runCostKnown(st.runEngine, st.runEngines) !== 'none' ? (st.totalCostUsd || 0) : null,
+  paintGlanceFacts(glance, { summary: folder ? null : (s || null), changes: fc, diffHref: `#${hdHash({ projectKey: record.projectKey, id: record.id }, 'details', 'diff')}`, activeMs, cost: runCostKnown(st.runEngine, st.runEngines) !== 'none' ? (st.totalCostUsd || 0) : null,
     costNote: glanceCostNote(st, costSummaryText(runCostBreakdown(st.steps, st.totalCostUsd), fmtUsd)),
     // D16: a finished run always has the row, so "Add cost tags" stays reachable.
     costTags: tags || { tags: [], missing: [] } });
@@ -28627,7 +28755,7 @@ function paintHdHeaderMeta(screen, record, data) {
   const costFocus = costTriggerFocused(meta);
   meta.innerHTML = '';
   const { family, word } = histStatusMeta({ status: st.status });
-  const doneWord = st.status !== 'done' ? '' : record.mock ? 'Mock run' : doneStatusWord(hdDoneState(record, data));
+  const doneWord = st.status !== 'done' ? '' : record.mock ? 'Mock run' : hdDoneWord(record, data);
   const w = document.createElement('span');
   w.className = `hd-status-word st-${family}`;
   w.textContent = doneWord || word;
@@ -29215,7 +29343,7 @@ function runMoreItems(screen, { away = [], extra = [] } = {}) {
   const preset = offered('.hd-save-preset, .rd-save-preset');
   if (preset) items.push({ label: 'Save as preset', title: preset.title, onSelect: () => preset.click() });
   const rerun = offered('.hd-rerun, .rd-rerun');
-  if (rerun) items.push({ label: 'Rerun', disabled: rerun.disabled, title: rerun.title, ...(rerun.dataset.hint ? { hint: rerun.dataset.hint } : {}), onSelect: () => rerun.click() });
+  if (rerun) items.push({ label: 'Rerun', icon: RUN_ICON, disabled: rerun.disabled, title: rerun.title, ...(rerun.dataset.hint ? { hint: rerun.dataset.hint } : {}), onSelect: () => rerun.click() });
   items.push(...extra);
   // The Chat panel hides the terminal opener on purpose (.crp .term-opener): no Terminal item there either.
   if (screen.dataset.presentation !== 'panel') items.push({ label: 'Terminal', hint: 'Ctrl+`', onSelect: () => toolPanel?.toggleKind('terminal') });
@@ -29337,7 +29465,10 @@ function paintHdBase(screen, record, data) {
   // check runs on open), unless an action's result or a pending resolution has something to say.
   const shown = members.filter((m) => hdBaseNeedsLine(m));
   box.hidden = !shown.length;
+  // Issue 1692: a single run's check is the card's (baseLineOf); this list then shows only where the card has no route.
+  box.dataset.scope = record.target === 'workspace' ? 'workspace' : 'run';
   list.replaceChildren(...shown.map((m) => hdBaseItem(screen, record, data, m)));
+  if (box.dataset.scope === 'run' && histDetailState && histDetailState.screen === screen) paintHdHead(screen, hdCurrentRecord(record), data);
   if (members.length) hdBaseAuto(screen, record, data, members);
 }
 
@@ -29401,10 +29532,12 @@ function hdBaseItem(screen, record, data, m) {
   // The check runs on open, so Re-check is only offered where it does something more: after a failed
   // check, and to finish a resolution (it settles and pushes; the automatic check does not).
   const recheck = md.status === 'error' || m.resolving;
+  // An open PR's pipeline fix is Watch PR's Resolve, on the PR row in the Overview tab: it pushes to the PR.
+  const pipelineFix = btn('hd-base-pipeline', 'Resolve in a pipeline', md.canResolve && !m.prOpen, (b) => hdBaseAction(screen, record, data, m, 'resolve-pipeline', b));
+  setRunButton(pipelineFix, 'Resolve in a pipeline');   // it starts a fix run
   li.append(
     btn('hd-base-update', 'Update branch', md.canUpdate, (b) => hdBaseAction(screen, record, data, m, 'update-branch', b)),
-    // An open PR's pipeline fix is Watch PR's Resolve, on the PR row in the Overview tab: it pushes to the PR.
-    btn('hd-base-pipeline', 'Resolve in a pipeline', md.canResolve && !m.prOpen, (b) => hdBaseAction(screen, record, data, m, 'resolve-pipeline', b)),
+    pipelineFix,
     btn('hd-base-terminal', 'Resolve in a terminal', md.canResolve, (b) => hdBaseAction(screen, record, data, m, 'resolve-terminal', b)),
     btn('hd-base-recheck', 'Re-check', recheck, (b) => hdBaseAction(screen, record, data, m, 'base-check', b)),
   );
@@ -29933,15 +30066,18 @@ function detailTabsOf(screen) {
 //   initial   — (ctx) => key for the initially active tab; first visible otherwise
 //   buildArgs — (ctx) => extra args appended after `sec`, evaluated at ACTIVATION
 //               time so a builder sees late-corrected context (History's record)
-//   overflow  — { row: string[] }, opt-in. The keys in `row` are the default row; when
-//               two or more of the OTHER tabs are shown they go under a "More" menu. A
-//               row that does not fit the bar folds into it too (foldTabs: a lone other
-//               tab first, then the row from the right; never Overview or the open tab),
-//               and the open one under More joins the row just before it. A table entry
-//               may carry `menuIcon` (an icons.mjs name) for its menu row. The screen's
-//               state `relayout()` recomputes this after a level, git, visibility or
-//               size change (a ResizeObserver on the bar and its buttons, released by
-//               `dispose()`); without `overflow` it does nothing.
+//   overflow  — {}, opt-in: any object turns the width fold on. Every shown tab sits on
+//               the one line in table order; those the measured bar does not hold go under
+//               a "More" menu (foldTabs: from the right end; never Overview or the open tab,
+//               which is then drawn last, just before More). An unmeasured bar folds nothing.
+//               A table entry may carry `menuIcon` (an icons.mjs name) for its menu row.
+//               The screen's state `relayout()` recomputes this after a level, git,
+//               visibility or size change (a ResizeObserver on the bar and its buttons,
+//               released by `dispose()`); without `overflow` it does nothing.
+/** A tab's count as its More row's hint: none when the count is tagged above the interface level (slice 10, I6). */
+function menuHintOf(badge) {
+  return badge && levelAtLeast(badge.dataset.minLevel || 'simple') ? badge.textContent : undefined;
+}
 function initDetailTabs(screen, tabs, ctx, opts) {
   const {
     tabsSel, secsSel, tabClass, secClass, badgeClass, idPrefix,
@@ -30037,7 +30173,7 @@ function initDetailTabs(screen, tabs, ctx, opts) {
       // Read at open time: the shown candidates, their live badge counts and the open one.
       state.menu = toggleMenu({ doc: document, anchor: more, align: 'end', label: 'More tabs',
         items: [...cells].filter(([k, c]) => inBar(k) && c.btn.hasAttribute('data-overflow')).map(([, { tab, btn }]) => ({
-          label: tab.label, icon: tab.menuIcon, hint: btn.querySelector(`.${badgeClass}`)?.textContent,
+          label: tab.label, icon: tab.menuIcon, hint: menuHintOf(btn.querySelector(`.${badgeClass}`)),
           checked: btn.classList.contains('active'),
           onSelect: () => { btn.click(); btn.focus({ preventScroll: true }); },
         })) });
@@ -30047,7 +30183,7 @@ function initDetailTabs(screen, tabs, ctx, opts) {
   detailTabState.set(screen, state);
   let observer = null;
   let cancelFrame = null;
-  // A tab the interface mode and git show; `inBar` also drops one its page hid while open (the merged Agents place).
+  // A tab the interface mode and git show; `inBar` also drops one its page hid while open.
   function showsTab(k) { return cells.has(k) && levelAtLeast(cells.get(k).tab.level || 'simple') && (gitOn() || !cells.get(k).tab.needsGit); }
   function inBar(k) { return showsTab(k) && !cells.get(k).btn.hidden; }
   // Which tabs go under More at the bar's width now. A folded tab is display:none and has no width, so a measured bar
@@ -30062,19 +30198,18 @@ function initDetailTabs(screen, tabs, ctx, opts) {
       if (!more.isConnected) bar.append(more);
     }
     const width = (node) => node.getBoundingClientRect().width;
-    const shown = (inRow) => [...cells].filter(([k]) => overflow.row.includes(k) === inRow && inBar(k))
-      .map(([key, { btn }]) => ({ key, width: width(btn) }));
+    const tabs = [...cells].filter(([k]) => inBar(k)).map(([key, { btn }]) => ({ key, width: width(btn) }));
     const active = [...cells.keys()].find((k) => cells.get(k).btn.classList.contains('active'));
-    return foldTabs({ row: shown(true), rest: shown(false), active, avail, gap: px(css.columnGap), more: width(more) });
+    return foldTabs({ tabs, active, avail, gap: px(css.columnGap), more: width(more) });
   }
-  // The row's order: the tabs in the row, the ones under More (CSS draws only the open one), then More. With nothing
-  // under it there is no More, and every tab keeps its table place.
+  // The line's order: the unfolded tabs, the folded ones (CSS draws only the open one), then More. With nothing folded
+  // there is no More, and every tab keeps its table place.
   function relayout() {
     if (!overflow) return;
     const had = document.activeElement;
     const fold = measureFold();
-    for (const [k, { btn }] of cells) btn.toggleAttribute('data-overflow', overflow.row.includes(k) ? fold.extra.includes(k) : fold.rest);
-    const use = fold.rest || fold.extra.length > 0;
+    for (const [k, { btn }] of cells) btn.toggleAttribute('data-overflow', fold.includes(k));
+    const use = fold.length > 0;
     const all = [...cells.values()].map((c) => c.btn);
     const over = (b) => b.hasAttribute('data-overflow');
     const order = use ? [...all.filter((b) => !over(b)), ...all.filter(over), more] : all;
@@ -30159,12 +30294,6 @@ function hdAwayOthers(data) {
   return all.filter((d) => d && (d.choice == null || !['clarify', 'questions', 'form'].includes(d.kind)));
 }
 
-/** The run pages' row tabs (initDetailTabs `overflow`) in priority order; the others go under "More". At a narrow
- *  width the row's right-most tabs fold in too (foldTabs). `qa` is the page's own Q&A key. */
-function runTabRow(qa) {
-  return { row: ['overview', 'task', 'diff', 'changes', 'artifacts', qa, 'logs'] };
-}
-
 const HD_TABS = [
   // File count = filesNew + filesChanged ONLY: deleted files carry status 'D'
   // INSIDE changedFiles (results.mjs:22-53; NEW_STATUS is {A,C}) and are ALSO
@@ -30176,14 +30305,14 @@ const HD_TABS = [
   // opens Workflow.
   { key: 'overview', label: 'Overview', level: 'simple', badge: () => null, visible: () => true, build: (...a) => buildHdOverview(...a) },
   // The run's prompt, second: what it was asked, right after what it did.
-  { key: 'task', label: 'Task', level: 'simple', badge: () => null, visible: () => true, build: (...a) => buildHdTask(...a) },
-  { key: 'diff', label: 'Diff', level: 'simple', needsGit: true,
+  { key: 'task', label: 'Task', menuIcon: 'tab-task', level: 'simple', badge: () => null, visible: () => true, build: (...a) => buildHdTask(...a) },
+  { key: 'diff', label: 'Diff', menuIcon: 'tab-diff', level: 'simple', needsGit: true,
     badge: (d) => { const r = gitOnlyResults(d.results, (d.folderMembers || []).map((m) => m.memberKey)); return r && r.summary ? String((r.summary.filesNew || 0) + (r.summary.filesChanged || 0)) : null; },
     visible: (d) => isGitRun(d.state), build: (...a) => buildHdDiff(...a) },
   // Folder runs (Projects, any way): what the run changed on its copy, in place of Diff and Actions (it made no
   // branch). Simple: a person who works in a plain folder lands the run from here.
   // P5: a workspace run with Folder members (`d.folderMembers`, initHdTabs) shows it too, one section per member.
-  { key: 'changes', label: 'Changes', level: 'simple',
+  { key: 'changes', label: 'Changes', menuIcon: 'tab-changes', level: 'simple',
     badge: (d) => { const fm = d.folderMembers || []; const n = fm.length ? memberChangesTotal(fm) : ((changesCounts(d.changes) || {}).total || 0); return n ? String(n) : null; },
     visible: (d) => isFolderRun(d.state) || (d.folderMembers || []).length > 0,
     build: (sec, record, data) => {
@@ -30214,19 +30343,32 @@ const HD_TABS = [
       if (g && g.parentElement !== sec) sec.appendChild(g);
       if (sec.__drawer) sec.appendChild(sec.__drawer.el);   // the step log drawer stays under the graph
     } },
-  { key: 'clarify', label: 'Q&A', level: 'simple',
+  { key: 'clarify', label: 'Q&A', menuIcon: 'tab-qa', level: 'simple',
     badge: (d) => String(hdClarifyCount(d)),
     visible: (d) => hdClarifyCount(d) > 0, build: (...a) => buildHdClarify(...a) },
-  { key: 'logs', label: 'Logs', level: 'expert', badge: () => null,
+  { key: 'logs', label: 'Logs', menuIcon: 'tab-logs', level: 'expert', badge: () => null,
     visible: (d) => Array.isArray(d.artifacts) && d.artifacts.some((a) => a && a.kind === 'live-log'),
     build: (...a) => buildHdLogs(...a) },
   // Session groups (Task 58): only on a run that has a session (its summaries, or a session in its manifest).
   { key: 'sessions', label: 'Sessions', menuIcon: 'terminal', level: 'advanced', badge: (d) => sessionsBadge(d.state), visible: (d) => sessionsTabVisible(d.state), build: (...a) => buildHdSessions(...a) },
   { key: 'agents', label: 'Agents', menuIcon: 'agent', level: 'expert',
     badge: (d) => ((Array.isArray(d.state.subAgents) && d.state.subAgents.length) ? String(d.state.subAgents.length) : null),
-    // Shaper small runs D2 (D11): with the flag on, a Care run's Agents live in the Overview's one Agents place.
-    visible: (d) => !hdAgentsMerged(d.state), build: (...a) => buildHdAgents(...a) },
+    visible: () => true, build: (...a) => buildHdAgentsTab(...a) },
 ];
+
+/** Slice 10 (D5): a flag-started saved run's Agents tab holds its role rows, then dev's sub-agent body at Expert; the
+ *  rows' stored detail paints once the run's /slice answer is in. Every other run: dev's body. */
+function buildHdAgentsTab(sec, record, data) {
+  if (!hdAgentsMerged(data.state)) { buildHdAgents(sec, record, data); return; }
+  const st = data.state;
+  const paint = (info) => {
+    if (!sec.isConnected) return;
+    mountAgentsTab(sec, snapshotFromState(st), { stored: info && info.stored, working: !!groupHomeOf(record && record.id)?.row?.smallRuns,
+      sessions: (el) => buildHdAgents(el, record, data), sessionsSig: 'saved' });
+  };
+  const pid = (record && record.id) || st.id || '';
+  paint(pid ? sliceInfoFor(pid, paint) : null);
+}
 
 function initHdTabs(screen, record, data) {
   // HD_TABS carries no `icon` key (the old initHdTabs injected HD_TAB_ICONS[key]
@@ -30235,12 +30377,13 @@ function initHdTabs(screen, record, data) {
   const ch = hdChangesOf(record, data); const fm = hdFolderMembers(record, data);
   const ctx = (ch && data && data.changes !== ch) || fm.length ? { ...data, ...(ch ? { changes: ch } : {}), folderMembers: fm } : data;
   const noProject = isNoProjectRun({ ...hdCurrentRecord(record), state: data && data.state });
-  initDetailTabs(screen, HD_TABS.map((t) => ({ ...t, icon: t.key === 'workflow' ? RD_WORKFLOW_ICON : HD_TAB_ICONS[t.key], ...(t.key === 'artifacts' && noProject ? { level: 'simple' } : {}) })), ctx, {
+  const merged = hdAgentsMerged(data && data.state);   // slice 10 (D2): a flag-started run's Agents tab shows at every level
+  initDetailTabs(screen, HD_TABS.map((t) => ({ ...t, icon: t.key === 'workflow' ? RD_WORKFLOW_ICON : HD_TAB_ICONS[t.key], ...((t.key === 'artifacts' && noProject) || (t.key === 'agents' && merged) ? { level: 'simple' } : {}) })), ctx, {
     initial: () => (noProject ? 'artifacts' : null),
     tabsSel: '.hd-tabs', secsSel: '.hd-sections',
     tabClass: 'hd-tab', secClass: 'hd-sec', badgeClass: 'hd-tab-badge',
     idPrefix: 'hd',
-    overflow: runTabRow('clarify'),
+    overflow: {},
     // hdCurrentRecord(), NOT the captured `record`: build() runs at CLICK time,
     // and refreshHdFromRow REPLACES histDetailState.record (deep link, and every
     // pipelines-changed forced reload). Closing over the load-time object is
@@ -30251,6 +30394,7 @@ function initHdTabs(screen, record, data) {
     // the Running page.
     buildArgs: () => [hdCurrentRecord(record), data],
   });
+  markAgentsTab(screen, { merged, tabSel: '.hd-tab[data-sec="agents"]', badgeSel: '.hd-tab-badge' });   // slice 10 (I6)
 }
 
 // Legacy (v1) manifests name their nodes by uiPhase, but the lines those runs
@@ -31880,9 +32024,10 @@ function buildHdOverview(sec, record, data) {
   }
 }
 
-/** Shaper small runs D2 (D12, D16): the saved Overview's run facts and its one Agents place. With the flag on, a Care run
- *  gets C2's `.rd-run-agents` box (dev's saved page has none) holding dev's sub-agent body at Expert, in place of the
- *  Agents tab (HD_TABS); the facts host is made only once a /slice answer carries `owns`. Flag off: nothing. */
+/** Shaper small runs D2 (D12, D16): the saved Overview's run facts and its Agents place. With the flag on, a Care run
+ *  gets C2's `.rd-run-agents` box (dev's saved page has none), empty and hidden (slice 10, D14): its agents are on the
+ *  Agents tab and a saved run has no working agent. The facts host is made only once a /slice answer carries `owns`.
+ *  Flag off: nothing. */
 function hdRunPlaces(wrap, record, data) {
   if (!flagOn('shaperSmallRuns')) return;
   const st = data.state || {};
@@ -31890,36 +32035,28 @@ function hdRunPlaces(wrap, record, data) {
   if (hdAgentsMerged(st)) {
     agents = document.createElement('div');
     agents.className = 'rd-run-agents';
+    agents.hidden = true;
     wrap.appendChild(agents);
   }
-  const paintAgents = (info) => {
-    if (!agents) return;
-    agents.hidden = !mountRunAgents(agents, snapshotFromState(st), { stored: info && info.stored });
-    let sub = agents.querySelector(':scope > .rd-run-subagents');
-    if (!sub) {
-      sub = tagLevel(document.createElement('div'), 'expert');
-      sub.className = 'rd-run-subagents';
-      buildHdAgents(sub, record, data);
-    }
-    agents.append(sub);   // under the rows
-  };
   let facts = null;
+  const stopHome = document.createElement('div');
   const paintFacts = (info) => {
     if (info && 'owns' in info) {
       if (!facts) {
         facts = document.createElement('div');
         facts.className = 'rd-run-facts';
         if (agents) agents.before(facts); else wrap.appendChild(facts);
+        facts.before(stopHome);
       }
+      mountRunStopHome(stopHome, runStopHomeModel(info, { plain: stopLead.plain() }));   // run 10 (D6)
       mountRunFacts(facts, info);
     }
-    paintAgents(info);
   };
   const pid = (record && record.id) || st.id || '';
   paintFacts(pid ? sliceInfoFor(pid, paintFacts) : null);
 }
 
-/** D11: with the flag on, a saved Care run's one Agents place is the Overview's `.rd-run-agents`. */
+/** Slice 10 (D1): a flag-started saved run (the flag on, a Care plan): its Agents tab shows at every level. */
 function hdAgentsMerged(st) {
   return flagOn('shaperSmallRuns') && !!(st && st.stepper && typeof st.stepper === 'object' && st.stepper.careRun);
 }
@@ -32241,7 +32378,7 @@ function buildHdClarify(sec, record, data) {
     h3.append(Object.assign(document.createElement('span'), { className: 'rd-night-count' }));
     away.append(h3, Object.assign(document.createElement('div'), { className: 'rd-night-asks' }));
     wrap.appendChild(away);
-    paintAwayAnswers(away, others, []);
+    paintAwayAnswers(away, others, [], { criteria: flagOn('shaperSmallRuns') && !!groupHomeOf(record && record.id)?.row?.smallRuns });
   }
 }
 
@@ -32300,17 +32437,17 @@ const RD_TABS = [
     build: (sec, ctx) => buildRdOverview(sec, ctx),
   },
   {
-    key: 'task', label: 'Task', icon: HD_TAB_ICONS.task, level: 'simple',
+    key: 'task', label: 'Task', menuIcon: 'tab-task', icon: HD_TAB_ICONS.task, level: 'simple',
     badge: () => null, visible: () => true,
     build: (sec, ctx) => buildRdTask(sec, ctx),
   },
   {
-    key: 'diff', label: 'Diff', icon: HD_TAB_ICONS.diff, level: 'simple', needsGit: true,
+    key: 'diff', label: 'Diff', menuIcon: 'tab-diff', icon: HD_TAB_ICONS.diff, level: 'simple', needsGit: true,
     badge: (ctx) => rdDiffBadge(ctx.run),
     visible: (ctx) => isGitRun(ctx.run),
     build: (sec, ctx) => buildRdDiff(sec, ctx),
   },
-  { key: 'changes', label: 'Changes', icon: HD_TAB_ICONS.changes, level: 'simple', badge: (ctx) => { const fm = rdFolderMembers(ctx.run); const n = fm.length ? memberChangesTotal(fm) : ((changesCounts(rdFolderChanges(ctx.run)) || {}).total || 0); return n ? String(n) : null; }, visible: (ctx) => isFolderRun(ctx.run) || rdFolderMembers(ctx.run).length > 0, build: (sec, ctx) => buildRdChanges(sec, ctx) },
+  { key: 'changes', label: 'Changes', menuIcon: 'tab-changes', icon: HD_TAB_ICONS.changes, level: 'simple', badge: (ctx) => { const fm = rdFolderMembers(ctx.run); const n = fm.length ? memberChangesTotal(fm) : ((changesCounts(rdFolderChanges(ctx.run)) || {}).total || 0); return n ? String(n) : null; }, visible: (ctx) => isFolderRun(ctx.run) || rdFolderMembers(ctx.run).length > 0, build: (sec, ctx) => buildRdChanges(sec, ctx) },
   {
     key: 'artifacts', label: 'Artifacts', menuIcon: 'cube', icon: HD_TAB_ICONS.artifacts, level: 'advanced',
     badge: (ctx) => {
@@ -32332,12 +32469,12 @@ const RD_TABS = [
     build: (sec, ctx) => buildRdWorkflow(sec, ctx),
   },
   {
-    key: 'qa', label: 'Q&A', icon: HD_TAB_ICONS.clarify, level: 'simple',
+    key: 'qa', label: 'Q&A', menuIcon: 'tab-qa', icon: HD_TAB_ICONS.clarify, level: 'simple',
     badge: () => null, visible: () => true,
     build: (sec, ctx) => buildRdQa(sec, ctx),
   },
   {
-    key: 'logs', label: 'Logs', icon: HD_TAB_ICONS.logs, level: 'advanced',
+    key: 'logs', label: 'Logs', menuIcon: 'tab-logs', icon: HD_TAB_ICONS.logs, level: 'advanced',
     badge: () => null, visible: () => true,
     build: (sec, ctx) => buildRdLogs(sec, ctx),
   },
@@ -32362,7 +32499,10 @@ const RD_TABS = [
 // No `initial`: the engine opens the first tab the interface level shows (Overview).
 function initRdTabs(screen, r) {
   const noProject = isNoProjectRun(r);
-  initDetailTabs(screen, noProject ? RD_TABS.map((t) => (t.key === 'artifacts' ? { ...t, level: 'simple' } : t)) : RD_TABS, rdCtx(r), {
+  const merged = rdAgentsMerged(r);   // slice 10 (D2): a flag-started run's Agents tab shows at every level
+  const tabs = noProject || merged
+    ? RD_TABS.map((t) => ((t.key === 'artifacts' && noProject) || (t.key === 'agents' && merged) ? { ...t, level: 'simple' } : t)) : RD_TABS;
+  initDetailTabs(screen, tabs, rdCtx(r), {
     initial: () => (noProject ? 'artifacts' : null),
     tabsSel: '.rd-tabs',
     secsSel: '.rd-sections',
@@ -32370,7 +32510,7 @@ function initRdTabs(screen, r) {
     secClass: 'rd-sec',
     badgeClass: 'rd-tab-badge',
     idPrefix: 'rd',
-    overflow: runTabRow('qa'),
+    overflow: {},
   });
 }
 
@@ -32858,9 +32998,11 @@ function buildRdQa(sec, ctx) {
 function ensureRdTabs(screen, r) {
   if (!screen || !r) return;
   const mode = workModeOf(r);
-  const sig = `${mode}|${rdFolderMembers(r).map((m) => m.memberKey).join(',')}${sessionsTabVisible(r) ? '|sessions' : ''}`;   // P5: Folder members learned later rebuild the tabs; so does a session (its manifest can come after the first paint)
+  const merged = rdAgentsMerged(r);
+  const sig = `${mode}|${rdFolderMembers(r).map((m) => m.memberKey).join(',')}${sessionsTabVisible(r) ? '|sessions' : ''}${merged ? '|agents-every-level' : ''}`;   // P5: Folder members learned later rebuild the tabs; so does a session (its manifest can come after the first paint); slice 10 (D3): so does a late careRun
   const built = !!screen.querySelector('.rd-tab');
   if (built && screen.dataset.tabsMode === sig) return;
+  const focusedTab = merged && built ? document.activeElement?.closest?.('.rd-tab')?.dataset.sec || '' : '';
   if (built) {
     const open = screen.querySelector('.rd-tab.active');
     if (open && !screen.dataset.wantTab && mode !== 'none') screen.dataset.wantTab = open.dataset.sec;   // P3: a run found to have no project opens on its Artifacts   // the existing hand-off below reopens it when the new set has it
@@ -32874,7 +33016,10 @@ function ensureRdTabs(screen, r) {
     const tabs = detailTabsOf(screen);
     if (tabs && tabs.cells.has(want) && levelAtLeast(tabs.cells.get(want).tab.level || 'simple') && (gitOn() || !tabs.cells.get(want).tab.needsGit)) tabs.activate(want);
   }
-  rdSyncAgentsPlace(screen, rdCtx(r));   // D2 (D11): a rebuilt bar keeps the one Agents place
+  // Slice 10 (D3): the rebuilt bar keeps the focus on the tab that had it.
+  const refocus = focusedTab && screen.querySelector(`.rd-tab[data-sec="${focusedTab}"]`);
+  if (refocus && levelAtLeast(refocus.dataset.minLevel || 'simple')) refocus.focus({ preventScroll: true });
+  markAgentsTab(screen, { merged, tabSel: '.rd-tab[data-sec="agents"]', badgeSel: '.rd-tab-badge' });   // slice 10 (I6)
 }
 
 // ── Live log tab ────────────────────────────────────────────────────────────
@@ -33244,7 +33389,11 @@ function paintRdLimitItem(screen, r) {
 // already carries — nothing here is inferred or invented.
 function rdStateCopy(r, stepName) {
   const step = stepName || 'this step';
-  if (r.pendingQuestion != null) return `Parked on ${step} until the questions above are answered.`;
+  if (r.pendingQuestion != null) {
+    // Slice 8 (G12): an answer held for another run's turn is no open question; its receipt line above says it.
+    if (flagOn('shaperSmallRuns') && sliceInfoFor(r.pipelineId)?.stop?.held) return '';
+    return `Parked on ${step} until the questions above are answered.`;
+  }
   // The cost arms reuse the banner's own wording (stats-view.mjs) so the Overview
   // line and the banner above the graph never disagree.
   if (r.pauseReason === 'cost_pipeline') return 'Paused: pipeline cost limit reached.';
@@ -33430,18 +33579,28 @@ function buildRdOverview(sec, ctx) {
   // Shaper small runs D2 (D16): the run's facts host is made only once a /slice answer carries `owns` (a marked feature,
   // flag on), so every other Overview keeps dev's DOM. The facts and the Agents rows' detail paint from the same answer.
   let facts = null;
+  const stopHome = document.createElement('div');   // run 10 (D6): a stopped run's stop line, first in the facts area
   const ensureFactsHost = () => {
-    if (!facts) { facts = document.createElement('div'); facts.className = 'rd-run-facts'; agents.before(facts); }
+    if (!facts) { facts = document.createElement('div'); facts.className = 'rd-run-facts'; agents.before(facts); facts.before(stopHome); }
     return facts;
   };
   let last = ctx;
   let doneSig = null;
-  let subSig = null;
   const repaint = () => { if (sec.isConnected) paint(last); };
   const paintAgents = (run, info) => {
     const snap = run && run.stepper && run.stepper.careRun ? snapshotFromState(run) : null;
     const full = snap ? { ...snap, pendingQuestion: run.pendingQuestion || null } : null;
-    agents.hidden = !mountRunAgents(agents, full, { stored: info && info.stored });
+    if (rdAgentsMerged(run)) {
+      // Slice 10 (D11): a flag-started run's agents are on its Agents tab; the Overview names who works now and links there.
+      agents.querySelector(':scope > .run-agents')?.remove();
+      agents.querySelector(':scope > .rd-run-subagents')?.remove();
+      const inPanel = runDetailState.host === 'panel';
+      mountAgentsNow(agents, rdWorkingWords(run) && runAgentsNow(full, { form: stopLead.plain() ? 'plain' : 'technical', index: info?.index ?? null, title: info?.sliceTitle || '', criteria: true }), {
+        href: '#' + rdHash(run.runId, 'details', 'agents'), onOpen: inPanel ? null : () => openDetailsTab(rdCtx(run), 'agents') });
+    } else {
+      agents.querySelector(':scope > .run-agents-now')?.remove();
+      agents.hidden = !mountRunAgents(agents, full, { stored: info && info.stored, working: hdAgentsMerged(run) && !!groupHomeOf(run && run.pipelineId)?.row?.smallRuns });
+    }
     // D16: a finished agent changes what the stored facts say: drop the cached answer and ask again, once per change.
     // The emptied entry is momentary, as the shape-feature frame's SLICE_INFO.clear() already makes it.
     const sig = full ? runAgentRows(full).filter((r) => r.word === 'done').map((r) => r.key).join(',') : null;
@@ -33450,20 +33609,13 @@ function buildRdOverview(sec, ctx) {
       sliceInfoFor(run.pipelineId, repaint);
     }
     doneSig = sig;
-    // D11: the one Agents place holds dev's sub-agent groups at Expert, repainted only when they change.
-    let sub = agents.querySelector(':scope > .rd-run-subagents');
-    if (!rdAgentsMerged(run) || agents.hidden) { if (sub) sub.remove(); subSig = null; return; }
-    if (!sub) { sub = tagLevel(document.createElement('div'), 'expert'); sub.className = 'rd-run-subagents'; subSig = null; }
-    agents.append(sub);   // after the rows
-    const sig2 = (Array.isArray(run.subAgents) ? run.subAgents : []).map((a) => `${a && a.id}:${a && a.status}`).join(',');
-    if (sig2 !== subSig) { subSig = sig2; rdAgentsBody(sub, run); }
   };
   const paint = (c) => {
     last = c;
     rdOvStateBanner(banner, c.run);
     const info = flagOn('shaperSmallRuns') && c.run.pipelineId ? sliceInfoFor(c.run.pipelineId, repaint) : null;
-    if (info && 'owns' in info) mountRunFacts(ensureFactsHost(), info);
-    else if (facts && info) mountRunFacts(facts, null);
+    if (info && 'owns' in info) { mountRunFacts(ensureFactsHost(), info); mountRunStopHome(stopHome, runStopHomeModel(info, { plain: stopLead.plain() })); }
+    else if (facts && info) { mountRunFacts(facts, null); mountRunStopHome(stopHome, null); }
     paintAgents(c.run, info);
     paintRdChecklists(checklists, c.run);
     paintRunSkills(skills, c.run.skillMount);
@@ -33472,25 +33624,16 @@ function buildRdOverview(sec, ctx) {
   sec.__update = paint;
 }
 
-/** Shaper small runs D2 (D11): with the flag on, a Care run's one Agents place is the Overview's `.rd-run-agents`. */
+/** Shaper small runs D2 (D11), slice 10 (D1): a flag-started run (the flag on, a Care plan): its Agents tab shows at
+ *  every level and its Overview has the one "who is working now" line. */
 function rdAgentsMerged(run) {
   return flagOn('shaperSmallRuns') && !!(run && run.stepper && typeof run.stepper === 'object' && run.stepper.careRun);
 }
-
-/** D11: initDetailTabs filters `visible` once, at build, and `careRun` can arrive later: each frame hides the Agents tab
- *  and its section once the condition holds. An open Agents tab gives way to Overview, and its focus with it. */
-function rdSyncAgentsPlace(screen, ctx) {
-  if (!screen || !rdAgentsMerged(ctx && ctx.run)) return;
-  const btn = screen.querySelector('.rd-tab[data-sec="agents"]');
-  if (!btn) return;
-  const ov = screen.querySelector('.rd-tab[data-sec="overview"]');
-  const hadFocus = document.activeElement === btn;
-  if (btn.classList.contains('active') && ov) ov.click();
-  btn.hidden = true;
-  detailTabsOf(screen)?.relayout();                    // one candidate fewer for More
-  const sec = screen.querySelector('.rd-sec[data-sec="agents"]');
-  if (sec) sec.hidden = true;
-  if (hadFocus && ov) ov.focus();
+/** Slice 10 (D7): a flag-started run's working words ("fixing"), the words of its line; a run the Runs list knows in a
+ *  feature without small runs keeps today's (slice 7, G5). */
+function rdWorkingWords(run) {
+  const home = groupHomeOf(run && run.pipelineId);
+  return !home || !!(home.row && home.row.smallRuns);
 }
 
 // ── Agents tab ──────────────────────────────────────────────────────────────
@@ -33664,7 +33807,20 @@ function buildRdAgents(sec, ctx) {
   // A handful of cards with a handful of rows — a full rebuild is cheaper than
   // reconciling, and the section itself does not scroll (the screen does), so
   // nothing is lost by replacing it wholesale on every live frame.
-  const paint = (c) => rdAgentsBody(sec, c.run);
+  // Slice 10 (D5): a flag-started run's tab holds its role rows first, then its sub-agents at Expert.
+  let last = ctx;
+  let merged = null;
+  const paint = (c) => {
+    last = c;
+    const run = c.run;
+    const on = rdAgentsMerged(run);
+    if (on !== merged) { merged = on; sec.replaceChildren(); }
+    if (!on) { rdAgentsBody(sec, run); return; }
+    const info = run.pipelineId ? sliceInfoFor(run.pipelineId, () => { if (sec.isConnected && !sec.hidden) paint(last); }) : null;
+    mountAgentsTab(sec, { ...snapshotFromState(run), pendingQuestion: run.pendingQuestion || null }, {
+      stored: info && info.stored, working: rdWorkingWords(run),
+      sessions: (el) => rdAgentsBody(el, run), sessionsSig: subAgentsSig(run) });
+  };
   paint(ctx);
   sec.__update = paint;
 }
@@ -33725,7 +33881,7 @@ function rdUpdateSections(r) {
     if (typeof sec.__update === 'function') sec.__update(ctx);
   }
   rdPaintTabBadges(screen, ctx);
-  rdSyncAgentsPlace(screen, ctx);
+  markAgentsTab(screen, { merged: rdAgentsMerged(r), tabSel: '.rd-tab[data-sec="agents"]', badgeSel: '.rd-tab-badge' });   // slice 10 (I6): a fresh badge too
   paintActionsHeaders();   // the pill needs the run's pipeline id, which arrives with state frames
 }
 
@@ -34645,6 +34801,7 @@ function runAction(ref0, id, btn = null, m = null) {
  *  click (stepSender's busy guard stops a second post). Any other Answer takes the person to the question. */
 function answerOrApprove(btn, ref = {}) {
   const root = (btn && btn.closest('.chat-rc, .gpage, .rd')) || document;
+  if (root !== document && root.matches('.gpage')) showCard(root);   // R-po-1 (D12): the question sits in Overview
   const own = root.querySelector('.qpanel:not(.hidden) .plan-actions:not([hidden]) .btn-primary:not([disabled])');
   if (own && btn && btn.textContent === own.textContent) { own.click(); return undefined; }
   return focusQuestionOf(btn, ref);
@@ -34654,6 +34811,7 @@ function answerOrApprove(btn, ref = {}) {
 function focusQuestionOf(btn, ref = {}) {
   // `.rd` is the run template's root, so the Chat run panel's copy of the run page (not inside #run-detail) is found too.
   const root = (btn && btn.closest('.chat-rc, .gpage, .rd')) || document;
+  if (root !== document && root.matches('.gpage')) showCard(root);   // R-po-1 (D12)
   const q = questionFocusTarget(root);
   if (q) { if (typeof q.scrollIntoView === 'function') q.scrollIntoView({ block: 'nearest' }); q.focus(); return; }
   if (ref.runId) location.hash = rdHash(ref.runId);
@@ -34709,6 +34867,7 @@ const chatRunControls = {
     return postAnswer(r, payload);
   },
   paintQuestion: chatPaintQuestion,
+  stopPlain: () => flagOn('shaperSmallRuns') && stopLead.plain(),   // slice 8: the held and stopped stops' wording
   paintPrototypeWork: chatPaintPrototypeWork,
   releaseQuestion: chatReleaseQuestion,
   /** Shaper s3: a feature card's Resume / Re-plan the rest / Cancel the rest / Ask before each run. */
@@ -34718,6 +34877,22 @@ const chatRunControls = {
     const out = res ? await res.json().catch(() => ({})) : {};
     // Every route broadcasts shape-feature, which refreshes the cached card (refreshShaperCards): no refetch here.
     return res && res.ok ? { ok: true } : { ok: false, error: out.error || 'That did not work. Try again.' };
+  },
+  /** While Refiner reads: the chat card's Skip ends the pipeline's read in flight, this once. → {ok, error?} */
+  skipStoryRead: async (ref) => {
+    const res = await fetch(`/api/shape/pipelines/${encodeURIComponent((ref && ref.pipelineId) || '')}/story/skip`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).catch(() => null);
+    const out = res ? await res.json().catch(() => ({})) : {};
+    return res && res.ok ? { ok: true } : { ok: false, error: (out.error && out.error.message) || 'That did not work. Try again.' };
+  },
+  /** Slice 11 (D6): the chat card's state line when the card draws no Ship card. mark / answer open the feature's Ship
+   *  card and focus that control (openShipCard); create opens the Create PR dialog (openFeatureShip). → {ok, error?} */
+  openShip(featureId, go, opener = null) {
+    if (!featureId) return Promise.resolve({ ok: false });
+    if (go === 'create') {
+      return openFeatureShip(featureId, { opener }).then(() => ({ ok: true }), (e) => ({ ok: false, error: `${CREATE_PR_FAILED}: ${e.message}` }));
+    }
+    openShipCard(`#feature/${encodeURIComponent(featureId)}`, { focus: go });
+    return Promise.resolve({ ok: true });
   },
   confirm: (o) => confirmModal(o),
   prHost: () => prHostAvailable(),
@@ -36575,6 +36750,7 @@ function runsRoundOf(r, h = null) {
 }
 function runsLiveItem(r) {
   const pq = r.pendingQuestion;
+  const next = flagOn('shaperSmallRuns') ? planningStepNext(pq, { plain: stopLead.plain(), criteria: smallRunsAsk(pq) }) : null;
   const g = runsGroupFor({ pipelineId: r.pipelineId || '', projectDir: r.projectDir || '', workspaceId: r.kind === 'workspace-run' ? (r.workspaceId || '') : '', workMode: workModeOf(r) });
   const terminal = RD_TERMINAL.includes(r.status);
   const rec = terminal && r.pipelineId ? rdHistoryRecord(r) : null;
@@ -36603,6 +36779,7 @@ function runsLiveItem(r) {
     run: rdModelRun(r), memo: memoFor(r.pipelineId || r.runId),
     // D32: "Cost unknown" for an engine with none. D5: a finished run still live at 0 takes its History row's cost.
     cost: runCostKnown(r.runEngine, r.runEngines) !== 'none' ? memberCostUsd(r.totalCostUsd, rec && rec.totalCostUsd) : null,
+    ...(next ? { next } : {}),   // R-po-4: a planning run's open step, before its feature exists (runs-list.mjs listLine)
   };
 }
 /** A Run-after chain member (scheduler.mjs runChains) has `state` done|current|waiting|failed and `prUrl`, never a
@@ -36635,13 +36812,33 @@ function runPrFor(h, stored) {
   const open = !['MERGED', 'CLOSED'].includes(String(stored.state || '').toUpperCase());
   return open && !prVerdictKnown(stored) ? { ...stored, pending: true } : stored;
 }
-const histOf = (pid) => (pid ? (state.historyAll || []).find((p) => p && p.id === pid) || null : null);
+// History rows by pipeline id, built once per history list: loads replace state.historyAll and never splice it, so a new
+// array is the only change the index misses. The first row per id wins, as find() did.
+let histIndex = { list: null, byId: new Map() };
+const histOf = (pid) => {
+  if (!pid) return null;
+  const list = state.historyAll || [];
+  if (histIndex.list !== list) {
+    const byId = new Map();
+    for (const p of list) if (p && p.id && !byId.has(p.id)) byId.set(p.id, p);
+    histIndex = { list, byId };
+  }
+  return histIndex.byId.get(pid) || null;
+};
+/** The Chats column's runs under a chat (chats-list.mjs withRuns): each { runId, pipelineId } this tab knows, as its
+ *  Runs list row — the live run (the pipeline's newest lineage), else its History row. A run it does not know is null. */
+chatDeps.chatRunRows = (refs) => (Array.isArray(refs) ? refs : []).map((ref) => {
+  const live = (ref.pipelineId && latestPipelineRun(ref.pipelineId)) || (ref.runId && runs.get(ref.runId)) || null;
+  if (live) return runItemRow({ live: runsLiveItem(live) });
+  const h = histOf(ref.pipelineId || '');
+  return h ? runItemRow({ hist: runsHistItem(h) }) : null;
+});
 function memberRun(m) {
   const h = histOf(m.pipelineId);
   // Runs redesign slice 4 (D24): a member's round / Watch PR facts pass through untouched; the run model words them.
   const facts = { round: m.round || (h && h.round) || null, watch: m.watch || (h && h.watch) || null };
   // A chain member carries its PR as `prUrl` (a shared One PR before History has it), a run-groups member as `pr`.
-  if (h) return { status: h.status, pauseReason: h.pauseReason, pr: runPrFor(h, m.pr || (m.prUrl ? { url: m.prUrl } : null)), ...(h.inBase ? { inBase: h.inBase } : {}), ...(memberPrsOf(h).length ? { memberPrs: memberPrsOf(h) } : {}), ...facts };
+  if (h) return { status: h.status, pauseReason: h.pauseReason, pr: runPrFor(h, m.pr || (m.prUrl ? { url: m.prUrl } : null)), ...(h.inBase ? { inBase: h.inBase } : {}), ...(h.prUnknown ? { prUnknown: true } : {}), ...(memberPrsOf(h).length ? { memberPrs: memberPrsOf(h) } : {}), ...facts };
   if (m.status) return { status: m.status, pr: runPrFor(null, m.pr), ...facts };
   return { status: CHAIN_MEMBER_STATUS[m.state] || 'stopped', pr: runPrFor(null, m.prUrl ? { url: m.prUrl } : null), ...facts };
 }
@@ -36650,7 +36847,7 @@ const withChainPr = (x, m) => (x && !x.pr && m.prUrl && isTerminalStatus(x.statu
 
 /** A group (a Run-after chain from schedulesView, or a feature / user group from /api/run-groups) as the list's group
  *  item: members carry their raw run from this tab's live map, else memberRun, else their ticket. */
-function runsGroupItem({ id, groupKind, title, members, cost = null, planning = null, smallRuns = false, hold = null, checks = null }) {
+function runsGroupItem({ id, groupKind, title, members, cost = null, planning = null, smallRuns = false, hold = null, checks = null, next = null }) {
   // /api/run-groups members carry no projectKey / historyKey (src/core/run-groups.mjs member()), so a finished member's
   // href would fall back to the group page itself: the History row knows the project.
   const histPk = (pid) => (pid ? (((state.historyAll || []).find((p) => p && p.id === pid)) || {}).projectKey || '' : '');
@@ -36684,6 +36881,8 @@ function runsGroupItem({ id, groupKind, title, members, cost = null, planning = 
       ...(smallRuns && r && ((r.stepper && r.stepper.careRun) || (words && stopped)) ? { snap: { ...snapshotFromState(r), pendingQuestion: r.pendingQuestion || null } } : {}),
       // The server's slice words; its stop is dropped once this tab's live run asks nothing more (a stale answer).
       ...(words && m.slice ? { slice: r && !stopped && m.slice.stop ? { ...m.slice, stop: undefined } : m.slice } : {}),
+      // Slice 11 of the small runs (D9): a fix run's cause, in the reader's wording (the list's tooltip and screen reader).
+      ...(words && m.slice && fixCauseText(m.slice.cause) ? { cause: fixCauseText(m.slice.cause, { plain: flagOn('shaperSmallRuns') && stopLead.plain() }) } : {}),
       startedAt: (r && r.startedAt) || (h && h.startedAt) || null,       // D12: the group's dispatch time
       // D32: the member's own cost (a chain's total sums these). D5: max(live, History, the group's stored byPipeline):
       // a finished run in the live map at 0 never wins.
@@ -36707,6 +36906,9 @@ function runsGroupItem({ id, groupKind, title, members, cost = null, planning = 
     const r = c.pipelineId ? latestPipelineRun(c.pipelineId) : null;
     const pk = histPk(c.pipelineId);
     return { kind: 'check', round: c.round, state: c.state, gaps: c.gaps ?? null, pipelineId: c.pipelineId, runId: r ? r.runId : '',
+      ...(c.outcome ? { outcome: c.outcome } : {}), ...(c.record === false ? { record: false } : {}),   // slice 11 of the small runs (D10)
+      // Slice 9 of the small runs (D6, D9): the fix runs the round follows, and its live run (its row's stage block).
+      ...(c.fixRuns != null ? { fixRuns: c.fixRuns } : {}), ...(r ? { run: rdModelRun(r) } : {}),
       href: r ? `#running/${r.runId}` : pk ? `#history/${pk}/${c.pipelineId}` : `#feature/${encodeURIComponent(id)}`,
       cost: cost && cost.byPipeline && typeof cost.byPipeline[c.pipelineId] === 'number' ? cost.byPipeline[c.pipelineId] : null };
   }) : null;
@@ -36721,12 +36923,15 @@ function runsGroupItem({ id, groupKind, title, members, cost = null, planning = 
     .map((x) => [x.pipelineId, x.run.totalCostUsd]));
   return { id, groupKind, title, members: items, planning: planningItem, groupKey: g.key, groupName: g.name, memo: memoFor(`group:${id}:${sig}`),
     cost, liveCost, costMemo: memoFor(`cost:${id}:${sig}`), ...(smallRuns ? { smallRuns: true } : {}), ...(hold ? { hold } : {}),   // D2 (D1)
-    ...(checkItems && checkItems.length ? { checks: checkItems } : {}) };
+    working: words, plain: words && stopLead.plain(),   // slice 7 (D11): the working words, in the reader's wording
+    ...(checkItems && checkItems.length ? { checks: checkItems } : {}),
+    // One next step (R-po-5, D2): the server's step in the reader's wording; a marked feature with the flag on only.
+    ...(flagOn('shaperSmallRuns') && smallRuns && next ? { next: next[stopLead.plain() ? 'plain' : 'technical'] } : {}) };
 }
 function runsGroupItems() {
   const owned = new Set((state.runGroups || []).flatMap((g) => g.members.flatMap((m) => [m.pipelineId && `p:${m.pipelineId}`, m.ticketId && `t:${m.ticketId}`])).filter(Boolean));
   const own = (state.runGroups || []).map((g) => runsGroupItem({ id: g.id, groupKind: g.kind, title: g.title, members: g.members, cost: g.cost || null, planning: g.planning || null,
-    smallRuns: g.smallRuns === true, hold: (flagOn('shaperSmallRuns') && g.hold) || null, checks: g.checks || null }));
+    smallRuns: g.smallRuns === true, hold: (flagOn('shaperSmallRuns') && g.hold) || null, checks: g.checks || null, next: g.next || null }));
   // A run group stands for any chain that shares a member with it (a feature's Run-after chain).
   const chains = schedulesView.chains()
     .filter((c) => !c.members.some((m) => owned.has(`p:${m.pipelineId}`) || owned.has(`t:${m.ticketId}`)))
@@ -36781,7 +36986,7 @@ async function mountGroupPage(host, { route, id, tab, reentered = false, at = ''
   const fresh = GROUP_PAGE.host !== host || GROUP_PAGE.route !== route || GROUP_PAGE.id !== id;
   if (fresh || tab !== 'requirements') GROUP_PAGE.at = '';   // slice 6 (D14): another feature or tab drops Mark and ship's reveal
   if (at === 'ship') GROUP_PAGE.at = 'ship';                  // Shaper slice 7 (D6): #feature/ID/requirements/ship, after the reset
-  if (reentered && host.__gp) delete host.__gp.__order;   // small runs slice 10 (D6): Show order is closed again on a return
+  if (reentered && host.__gp) { delete host.__gp.__order; delete host.__gp.__roleFilter; }   // small runs slice 10 (D6), Shaper slice 6 (D9): Show order is closed and no role narrows on a return
   Object.assign(GROUP_PAGE, { host, route, id, tab, reentered, ...(fresh ? { featureId: '', gone: false, failed: false, resolving: false, unmarked: 0, stackedOnly: false, feature: null, requirements: false, memberKey: '', memberPending: '', memberFailed: '' } : {}) });
   if (fresh) {
     groupMessage(host, 'feature-page-loading', 'Loading group…');
@@ -36797,6 +37002,10 @@ async function mountGroupPage(host, { route, id, tab, reentered = false, at = ''
       });
     }
     if (route === 'feature') {
+      // Shaper slice 4 (D18): the Overview card's wording, read once per mount; technical until a plain lead is known.
+      GROUP_PAGE.plain = false;
+      GROUP_PAGE.lead = null;
+      if (flagOn('shaperSmallRuns')) void overviewLeadOf().then((p) => { stopLead.set(p); if (GROUP_PAGE.id === id && (p.plain !== GROUP_PAGE.plain || p.lead !== GROUP_PAGE.lead)) { GROUP_PAGE.plain = p.plain; GROUP_PAGE.lead = p.lead; scheduleGroupPagePaint(); } });
       // F47: a replaced feature id carries on as the newest one; the route answers the current id, or 404.
       GROUP_PAGE.resolving = true;
       const ticket = groupFeatureTicket();
@@ -36814,13 +37023,21 @@ async function mountGroupPage(host, { route, id, tab, reentered = false, at = ''
 /** Shaper small runs s4 (D8, D10): a marked feature's Runs rows take word and mark from runStatus, over the members'
  *  own slices and snapshots (s5 D2: the shared adapter). */
 function featureRowStatus(row) {
-  return memberStatusOf(row.members);
+  return memberStatusOf(row.members, { working: true, form: GROUP_PAGE.plain ? 'plain' : 'technical', names: plainRunNames(row.members) });   // slice 8 (D8)
 }
 /** Small runs slice 7 (D9): the marked feature page's state line and need count, from the stored feature view and the
  *  members' live snapshots. */
 function featureLineOf(row) {
   const snapOf = memberSnapOf(row);
   return { stateLine: featureStateLine(GROUP_PAGE.feature, { snapOf }), needCount: stopLinesOf(GROUP_PAGE.feature, { snapOf }).length };
+}
+/** Slice 8: the feature page's Shaper view draws the halted run as its described stopped stop, and the group bar's Resume
+ *  acts on that run (its current member). */
+function stoppedStopOwnsResume(row) {
+  const c = featureControls(GROUP_PAGE.feature);
+  if (!drawsStoppedStop(c) || !row.model || !Array.isArray(row.model.actions)) return false;
+  const cur = [...(row.planning ? [row.planning] : []), ...row.members].find((mb) => mb.model === row.model.current) || null;
+  return !!cur && cur.position === c.haltedRun.index;
 }
 /** A group row's member snapshots by pipeline id (the feature page's state line, need count and stop list read them). */
 function memberSnapOf(row) {
@@ -36844,16 +37061,30 @@ function groupStopDeps(gp) {
       send: (payload) => { const r = live(line.key); if (r) void postAnswer(r, payload); },
     }),
     resume: (index) => chatRunControls.featureAct(GROUP_PAGE.featureId || GROUP_PAGE.id, 'resume', { index }),
+    // Slice 8: a marked feature's failed line draws the stopped stop (the Chat card's wiring), read when painted.
+    get describe() { return !!featureControls(GROUP_PAGE.feature)?.describe; },
+    get plain() { return flagOn('shaperSmallRuns') && stopLead.plain(); },
+    get rest() { return !!featureControls(GROUP_PAGE.feature)?.rest; },
+    resumeOf: (index) => haltedResumeOf(featureControls(GROUP_PAGE.feature), index),
+    runTitleOf: (index) => ((GROUP_PAGE.feature && GROUP_PAGE.feature.slices) || []).find((s) => s.index === index)?.title || '',
+    // The feature open when Re-plan was pressed: another one opened during the confirm is never re-planned.
+    replan: async () => {
+      const fid = GROUP_PAGE.featureId || GROUP_PAGE.id;
+      if (!(await confirmModal(REPLAN_CONFIRM))) return { ok: true };
+      if ((GROUP_PAGE.featureId || GROUP_PAGE.id) !== fid) return { ok: false, error: 'This feature is no longer open.' };
+      return chatRunControls.featureAct(fid, 'replan', {});
+    },
     focusOut: () => { gp.__stopDeps.focusPending = true; },
+    onOpenChange: () => scheduleGroupPagePaint(),   // slice 11 (D7): the head hides its main while a line is open
   };
   return gp.__stopDeps;
 }
 function paintGroupPageNow() {
   const { host, route, id, tab } = GROUP_PAGE;
   if (!host || !host.isConnected || host.closest('.view.hidden') || !(el.groupShell && el.groupShell.classList.contains('detail-open'))) return;
-  // Small runs D3: a Requirements deep link keeps "Loading group…" while its feature is fetched (no Runs flash). Slice 6
-  // (D6): so do the tabs whose place the marked feature's layout decides (flag on): Cost, Log and the old Overview address.
-  if (route === 'feature' && (tab === 'requirements' || (flagOn('shaperSmallRuns') && ['cost', 'logs', 'overview'].includes(tab))) && GROUP_PAGE.resolving && !host.__gp) return;
+  // Small runs D3: a Requirements deep link keeps "Loading group…" while its feature is fetched (no Runs flash). R-po-1
+  // (D7, A1): with the flag on, every feature address does, so no page paints in the old arrangement (card above the tabs).
+  if (route === 'feature' && (tab === 'requirements' || flagOn('shaperSmallRuns')) && GROUP_PAGE.resolving && !host.__gp) return;
   const gid = GROUP_PAGE.featureId || id;
   const it = !GROUP_PAGE.gone && state.runGroupsLoaded ? runsGroupItems().find((g) => g.id === gid) : null;
   if (!it && !GROUP_PAGE.gone && (state.runGroupsFailed || GROUP_PAGE.failed)) {
@@ -36889,7 +37120,11 @@ function paintGroupPageNow() {
   // Small runs: the runs are done but the feature is not ready to ship (the Verifier checks, asks or stopped): say so, as
   // the Runs list's held row does, never "Ready to ship".
   const hold = it.hold || (route === 'feature' && GROUP_PAGE.requirements ? shipWaitText(GROUP_PAGE.feature) : '');
-  const row = groupRow(hold ? { ...it, hold } : it, { now: Date.now() });
+  const row0 = groupRow(hold ? { ...it, hold } : it, { now: Date.now() });
+  // Slice 8: on the tab that mounts the Shaper view, a marked feature's stopped run is its described stop (Resume and
+  // Re-plan the rest). When the bar's Resume acts on that same run, the bar leaves both out: the Resume shows once.
+  const row = route === 'feature' && tab === (GROUP_PAGE.requirements ? 'requirements' : 'overview') && stoppedStopOwnsResume(row0)
+    ? { ...row0, model: { ...row0.model, actions: row0.model.actions.filter((a) => a !== 'resume' && a !== 'replan') } } : row0;
   if (!host.__gp) {
     host.__gp = buildGroupPage(document);
     // Run 4 (D2): a Shaper card set or changed its primary's label: the bar's Answer follows it.
@@ -36909,10 +37144,22 @@ function paintGroupPageNow() {
   const stopDeps = layout ? groupStopDeps(host.__gp) : null;
   if (stopDeps) { stopDeps.lines.clear(); for (const l of stops) stopDeps.lines.set(l.key, l); }
   const listed = !!stops && stops.some((l) => !l.failed);
+  // Link only a run with its own page: a waiting ticket's href is the feature page (or Schedules), so it stays text.
+  const memberRunHref = (r) => (n) => {
+    const mb = r.members.find((x) => x.position === n);
+    if (!mb) return null;
+    if (mb.runId) return `#running/${mb.runId}`;
+    return mb.href && mb.href.startsWith('#history/') ? mb.href : null;
+  };
+  // A member with no run page yet (a waiting ticket) links its row's own href.
+  const logsHref = (mb) => {
+    const page = mb.runId ? `#running/${mb.runId}` : mb.href || '#runs';
+    return mb.runId || page.startsWith('#history/') ? `${page}/details/logs` : page;
+  };
   paintGroupPage(host.__gp, { row, project: row.groupName || '', tab, overview: row.groupKind === 'feature', logs: layout || levelAtLeast('expert'), labels,
     unmarked: route === 'feature' ? GROUP_PAGE.unmarked : 0, stackedOnly: route === 'feature' && GROUP_PAGE.stackedOnly,
-    requirements: layout, ...(layout ? { shortState: memberShortWord, status: featureRowStatus(row), ship: groupShipOf(GROUP_PAGE.feature), ...featureLineOf(row), stops, order: (GROUP_PAGE.feature && GROUP_PAGE.feature.slices) || null,
-      expert: levelAtLeast('expert'), cost: featureCostModel(it, row.costUsd), markOpen: markOpen(GROUP_PAGE.feature),
+    requirements: layout, ...(layout ? { shortState: (mb) => memberShortWord(mb, { working: true }), status: featureRowStatus(row), ship: groupShipOf(GROUP_PAGE.feature), ...featureLineOf(row), stops, order: (GROUP_PAGE.feature && GROUP_PAGE.feature.slices) || null,
+      expert: levelAtLeast('expert'), cost: featureCostModel(it, row.costUsd), next: readerStep(GROUP_PAGE.feature && GROUP_PAGE.feature.next), feature: GROUP_PAGE.feature, plain: GROUP_PAGE.plain, lead: GROUP_PAGE.lead,
       ...(typeof GROUP_PAGE.feature?.hasChat === 'boolean' ? { hasChat: GROUP_PAGE.feature.hasChat } : {}) } : {}) }, {
     onAction: (aid, b) => groupAction(row, aid, b),
     onMore: (anchor) => openGroupMoreMenu(anchor, row),
@@ -36929,6 +37176,7 @@ function paintGroupPageNow() {
     labelChip: (d, l) => labelChip(d, l, {}),
     onTab: (t) => { location.hash = t === 'runs' ? base : `${base}/${t}`; },
     mountQuestion: (slot, mb) => paintGroupQuestion(slot, listed ? null : groupAsker(slot, row, mb)),
+    plainQuestion: (slot) => plainFormDrawn(slot, slot && slot.__runId ? runs.get(slot.__runId) : null),
     ...(stopDeps ? { stopDeps } : {}),
     answerLabel: () => answerLabelOf(host.__gp.querySelector('.gpage-question')),
     // Slice 11 (d11-2): the footer Resume acts on the group's current member, so it reads that member's slice preview.
@@ -36953,29 +37201,48 @@ function paintGroupPageNow() {
     },
     // Small runs D3 (D8): a marked feature's Decisions is its decision log; the per-run receipts stay on each run's page.
     // Deleting the receipts' signature makes an in-flight paintGroupDecisions bail at its own check.
+    // Slice 4 (D1-D6, D8): the tab draws the recorded decisions; its waiting link opens the first open stop on the Runs
+    // tab, else the Verifier's or re-plan's question, else the Ship card.
     mountDecisions: (h, r) => {
-      if (route === 'feature' && GROUP_PAGE.requirements) { delete h.dataset.sig; paintFeatureDecisions(document, h, GROUP_PAGE.feature); refetchGroupFeature(r); return; }
+      if (route === 'feature' && GROUP_PAGE.requirements) {
+        // Only the receipts' signature is dropped; the tab's own keeps a repaint from rebuilding the focused link.
+        if (!h.classList.contains('shape-feature-decisions')) delete h.dataset.sig;
+        paintFeatureDecisions(document, h, GROUP_PAGE.feature, { plain: GROUP_PAGE.plain, runHref: memberRunHref(r),
+          stops: stopLinesOf(GROUP_PAGE.feature, { snapOf: memberSnapOf(row) }),
+          openStop: (key) => {
+            if (location.hash !== base) location.hash = base;
+            groupNextCtx(host.__gp, base).openStop(key);
+          },
+          openShip: () => groupNextCtx(host.__gp, base).openShip('mark') });
+        refetchGroupFeature(r);
+        return;
+      }
       h.classList.remove('plan-body', 'srows', 'shape-feature-decisions');
+      h.__decisionFold = null;
       void paintGroupDecisions(h, r);
     },
     mountRequirements: (h, r) => {
       refetchGroupFeature(r);
-      // Link only a run with its own page: a waiting ticket's href is the feature page (or Schedules), so it stays text.
-      return renderFeatureRequirements(document, GROUP_PAGE.feature, { runHref: (n) => {
-        const mb = r.members.find((x) => x.position === n);
-        if (!mb) return null;
-        if (mb.runId) return `#running/${mb.runId}`;
-        return mb.href && mb.href.startsWith('#history/') ? mb.href : null;
-      } });
+      return renderFeatureRequirements(document, GROUP_PAGE.feature, { runHref: memberRunHref(r), plain: GROUP_PAGE.plain });
     },
-    // Slice 6 (D5): the Log tab's step log, from the stored feature view (refetchGroupFeature keeps it fresh).
-    mountStepLog: (h, r) => { refetchGroupFeature(r); paintGroupStepLog(h, GROUP_PAGE.feature); },
-    onMarkShip: () => openShipCard(base),
-    // A member with no run page yet (a waiting ticket) links its row's own href.
-    logsHref: (mb) => {
-      const page = mb.runId ? `#running/${mb.runId}` : mb.href || '#runs';
-      return mb.runId || page.startsWith('#history/') ? `${page}/details/logs` : page;
+    // Slice 5 (E1-E5): the Log tab, from the stored feature view (refetchGroupFeature keeps it fresh): its events, runs,
+    // rounds and checks newest first, the waiting link the Decisions tab has, and at Expert the Run logs fold.
+    mountStepLog: (h, r) => {
+      refetchGroupFeature(r);
+      if (!GROUP_PAGE.feature) return;
+      paintFeatureLogTab(document, h, GROUP_PAGE.feature, { plain: GROUP_PAGE.plain, expert: levelAtLeast('expert'),
+        timeOf: (at) => whenLabel(at, Date.now(), browserTimeZone()), runTitleOf: (n) => (GROUP_PAGE.feature.slices || []).find((s) => s.index === n)?.title || '',
+        stops: stopLinesOf(GROUP_PAGE.feature, { snapOf: memberSnapOf(row) }),
+        openStop: (key) => {
+          if (location.hash !== base) location.hash = base;
+          groupNextCtx(host.__gp, base).openStop(key);
+        },
+        openShip: () => groupNextCtx(host.__gp, base).openShip('mark'),
+        runLogs: runLogItems(r, logsHref) });
     },
+    // Slice 11 (D6): the status head's one main acts by its step's `go` (next-step-main.mjs).
+    onNextMain: (step, btn) => runNextMain(step, btn, groupNextCtx(host.__gp, base)),
+    logsHref,
   });
   if (stopDeps && stopDeps.focusPending) {
     stopDeps.focusPending = false;
@@ -36983,29 +37250,34 @@ function paintGroupPageNow() {
   }
   revealShipCard();
 }
-/** Slice 6 (D5): the Log tab's step log, the lines the Overview showed: a "Step log" heading and the list, or one muted
- *  line while there are none. Painted again only when the lines change. */
-function paintGroupStepLog(h, f) {
-  const lines = f ? featureModelOf(f, (pid) => askRunStore.byPipeline(pid)).log : [];
-  const sig = JSON.stringify(lines);
-  if (h.__stepSig === sig) return;
-  h.__stepSig = sig;
-  if (!lines.length) {
-    h.replaceChildren(Object.assign(document.createElement('p'), { className: 'empty-line muted', textContent: 'No steps yet.' }));   // the design system's empty line
-    return;
-  }
-  let list = h.querySelector(':scope > ol.shape-feature-log');
-  if (!list) {
-    list = Object.assign(document.createElement('ol'), { className: 'chat-rc-log shape-feature-log' });
-    list.setAttribute('aria-label', 'Steps');
-    h.replaceChildren(Object.assign(document.createElement('h2'), { className: 'section-title', textContent: 'Step log' }), list);
-  }
-  paintFeatureLog(document, list, lines);
+/** Slice 11 (D2): the reader's wording of a feature's next step (both wordings sent); null with none or the flag off. */
+function readerStep(next) {
+  return flagOn('shaperSmallRuns') && next ? next[stopLead.plain() ? 'plain' : 'technical'] || null : null;
 }
-/** Slice 6 (D14): Mark and ship (s7's reason link reuses it). Open the feature's Requirements, then bring its Ship card
- *  into view and focus it once it is painted (revealShipCard). */
-function openShipCard(base) {
+/** Slice 11 (D6): what the feature page head's main calls per `go` (runNextMain's ctx). Only `act` posts. */
+function groupNextCtx(gp, base) {
+  const fid = GROUP_PAGE.featureId || GROUP_PAGE.id;
+  const mainOf = (n) => (n ? n.querySelector('.stopa-main') || n.querySelector('.plan-actions .btn-primary') : null);
+  return {
+    openShip: (go) => openShipCard(base, { focus: go }),
+    openCreate: (btn) => openFeatureShip(fid, { opener: btn }).then(() => ({ ok: true }), (e) => ({ ok: false, error: `${CREATE_PR_FAILED}: ${e.message}` })),
+    act: (value, body) => chatRunControls.featureAct(fid, value, body),
+    openStop: (key) => {
+      const list = gp.querySelector('.gpage-panel[data-tab="runs"] > ol.chat-rc-stops');
+      if (openStopLine(list, key)) { focusOncePainted(() => mainOf(list.querySelector(`li[data-key="${cssEscape(key)}"]`))); return; }
+      // A stop in the question slot (the Verifier's, the re-plan's Split): show the card and focus that stop's main.
+      showCard(gp);
+      focusOncePainted(() => mainOf(gp.querySelector('.gpage-card .gpage-question:not([hidden])')));
+    },
+    addFixRuns: () => addFixRunsOf(GROUP_PAGE.feature),
+  };
+}
+/** Slice 6 (D14): open the feature's Requirements, then bring its Ship card into view and focus it once it is painted
+ *  (revealShipCard); s7's reason link reuses it. Slice 11 (D9): `focus` ('mark' | 'answer') focuses the first open
+ *  mark's or note's control instead (firstOpenControl). */
+function openShipCard(base, { focus = '' } = {}) {
   GROUP_PAGE.at = 'ship';
+  GROUP_PAGE.focus = focus;
   const target = `${base}/requirements`;
   if (location.hash === target) scheduleGroupPagePaint();
   else location.hash = target;
@@ -37017,9 +37289,11 @@ function revealShipCard() {
   const card = GROUP_PAGE.host.__gp.querySelector('.gpage-panel[data-tab="requirements"]:not([hidden]) [data-ship-card]');
   if (!card) return;
   GROUP_PAGE.at = '';
+  const target = (GROUP_PAGE.focus && firstOpenControl(card, GROUP_PAGE.focus)) || card;
+  GROUP_PAGE.focus = '';
   card.setAttribute('tabindex', '-1');
   card.scrollIntoView({ block: 'start' });
-  card.focus({ preventScroll: true });
+  target.focus({ preventScroll: true });
   // Shaper slice 7 (D6): the address of a followed reason link drops `/ship`, so the same link works again.
   if (location.hash.endsWith('/requirements/ship')) {
     try { window.history.replaceState(null, '', location.hash.slice(0, -'/ship'.length)); } catch { /* sandboxed */ }
@@ -37069,7 +37343,10 @@ function groupFeatureSig(f) {
     // Slice 7: what the state line and the need count read (only a view with `asks`: flag on, marked, active).
     Array.isArray(f && f.asks) ? [f.status, f.asks, (f.slices || []).map((x) => [x.index, x.state, x.nextTurn === true, x.stop || null, !!x.cannotStart,
       // Slice 8 (d8-10): a resume held or released, or the Resume's preview, keeps the state `paused`.
-      x.heldResume ? x.heldResume.after : null, Number.isInteger(x.resumeAfter) ? x.resumeAfter : null]), f.held ? [f.held.index, f.held.reason || ''] : null] : null]);
+      x.heldResume ? x.heldResume.after : null, Number.isInteger(x.resumeAfter) ? x.resumeAfter : null]), f.held ? [f.held.index, f.held.reason || ''] : null] : null,
+    (f && f.next) || null,   // slice 11: the status head's next step
+    // Slice 5 (E2): what the Log tab reads (gated keys: absent with the flag off or for an unmarked feature).
+    (f && f.history) || null, (f && f.logFacts) || null]);
 }
 /** Every feature fetch that may reach GROUP_PAGE takes a rising ticket before it is sent; noteGroupFeatureLock drops an
  *  answer older than the last one applied, so a slow fetch never paints a stale feature over a newer one. */
@@ -37224,7 +37501,7 @@ async function paintGroupDecisions(host, row) {
     ul.append(...got.map((t) => Object.assign(document.createElement('li'), { className: 'gpage-receipt', textContent: t })));
     ul.hidden = !got.length;
     sec.append(h3, ul, Object.assign(document.createElement('div'), { className: 'rd-night-asks' }));
-    if (list.length) paintAwayAnswers(sec, list, []);
+    if (list.length) paintAwayAnswers(sec, list, [], { criteria: flagOn('shaperSmallRuns') && !!groupHomeOf(mb.pipelineId)?.row?.smallRuns });
     sec.hidden = false;
     return sec;
   });
@@ -37237,6 +37514,7 @@ async function paintGroupDecisions(host, row) {
 const modelWorkMode = (...xs) => (xs.some((x) => x && isNoProjectRun(x)) ? 'none' : xs.map(workModeOf).find((m) => m !== 'git') || 'git');
 const histRun = (p, st = null) => ({ status: String((p && p.status) || (st && st.status) || '').toLowerCase(),
   pauseReason: (p && p.pauseReason) || '', pr: runPrFor(p, storedPrOf(p && p.id)), ...(p && p.inBase ? { inBase: p.inBase } : {}),
+  ...(p && p.prUnknown ? { prUnknown: true } : {}),
   ...(memberPrsOf(p).length ? { memberPrs: memberPrsOf(p) } : {}),
   // D24: passed through for the model; the saved state's branch carries a round marker on a frozen row.
   // A round's History row carries its marker as `roundOf` (run-model roundOf reads `.round`).
@@ -37296,15 +37574,20 @@ const roundsSig = (r) => (r.rounds && r.rounds.length ? [r.roundsLine || '', r.r
   runsUi.groupsToggled.get(`rounds:${r.roundsId}`) ? 1 : 0, runsUi.roundsAll.has(`rounds:${r.roundsId}`) ? 1 : 0,
   r.rounds.map((rd) => [rd.n, rd.status, rd.words || '', rd.time, rd.href])] : 0);
 const runsRowSig = (r) => {
-  const st = r.kind === 'chain' && r.smallRuns ? memberStatusOf(r.members) : null;   // s5 (D6): the shared word and mark
+  const st = r.kind === 'chain' && r.smallRuns ? memberStatusOf(r.members, { working: !!r.working }) : null;   // s5 (D6): the shared word and mark
   const shared = (m) => { const x = st(m); return [x ? x.word ?? '' : '', x ? x.mark ?? '' : '']; };
   return [r.key, r.pipelineId, r.href, r.title, r.model.state, roundsSig(r), r.model.symbol || '', r.model.line, r.model.pulse ? 1 : 0, r.count || '',
     r.model.pr ? [r.model.pr.id, r.model.pr.word, r.model.pr.title, r.model.pr.icon, r.model.pr.pending ? 1 : 0] : 0, r.model.progress && r.model.progress.mode === 'stages' ? [r.model.progress.stage, r.model.progress.label] : 0,
-    r.activityMs || 0, r.groupName, r.cost ?? null, r.costUsd ?? null, r.needs ? 1 : 0,
+    r.activityMs || 0, r.groupName, r.cost ?? null, r.costUsd ?? null, r.needs ? 1 : 0, r.next ? [r.next.kind, r.next.title || ''] : 0,   // slice 11: the next step line
+    r.working ? 1 : 0, r.plain ? 1 : 0,   // slice 7 (D11): the working words and wording
     r.kind === 'chain' ? [r.open ? 1 : 0, r.members.map((m) => [m.key, m.model.state, m.model.line, m.title, m.href, m.cost ?? null, m.model.symbol || '', roundsSig(m),
-      r.smallRuns ? memberShortWord(m) || '' : '',   // D2: the member's short word
-      st ? shared(m) : 0,
-      m.model.pr ? [m.model.pr.id, m.model.pr.word, m.model.pr.title, m.model.pr.icon, m.model.pr.pending ? 1 : 0] : 0])] : 0, (r.labels || []).join('\n')];
+      r.smallRuns ? memberShortWord(m, { working: !!r.working }) || '' : '',   // D2: the member's short word
+      st ? shared(m) : 0, m.cause || '',   // slice 11 of the small runs (D9): the fix run's cause
+      m.model.pr ? [m.model.pr.id, m.model.pr.word, m.model.pr.title, m.model.pr.icon, m.model.pr.pending ? 1 : 0] : 0]),
+    // Slice 11 of the small runs (D10): each check row's words, so an outcome change repaints it.
+    // Slice 9 of the small runs (D9): a checking round's stage block appears once its run has stages (paintStageBlocks fills it).
+    (r.checks || []).map((c) => [c.key, c.state, c.gaps ?? '', c.outcome ? JSON.stringify(c.outcome) : '', c.record === false ? 0 : 1,
+      c.model && c.model.progress && c.model.progress.mode === 'stages' ? [c.model.progress.stage, c.model.progress.label] : 0])] : 0, (r.labels || []).join('\n')];
 };
 // Where focus goes back to after the list is rebuilt under it. A row can change key in the
 // rebuild: opening a finished run acknowledges it, and the same paint turns live:<runId> into
@@ -37418,9 +37701,8 @@ function paintRunsProgress(host, model) {
     .flatMap((r) => (r.kind === 'chain' ? [r, ...(r.open ? r.members || [] : [])] : []))
     .filter((r) => r.model && r.model.progress);
   for (const r of rows) {
-    for (const line of host.querySelectorAll(`.runs-item[data-row-key="${cssEscape(r.key)}"] > a.runs-row > .runs-row-prog`)) {
-      line.firstElementChild.style.width = progressWidth(r.model.progress.fraction);
-    }
+    // Slice 9 of the small runs (D8): a flag-started feature's line is its feature bar (paintRowLine).
+    for (const line of host.querySelectorAll(`.runs-item[data-row-key="${cssEscape(r.key)}"] > a.runs-row > .runs-row-prog`)) paintRowLine(line, r);
   }
 }
 // Frames arrive in bursts (one message fans out to several repaint hooks): paint once.
@@ -37428,7 +37710,7 @@ let runsPaintQueued = false;
 function scheduleRunsPaint() {
   if (runsPaintQueued) return;
   runsPaintQueued = true;
-  queueMicrotask(() => { runsPaintQueued = false; if (inRunsView()) paintRunsList(); });
+  queueMicrotask(() => { runsPaintQueued = false; if (inRunsView()) paintRunsList(); askPanel?.runsChanged?.(); });
   scheduleGroupPagePaint();   // the group page's PR chips read the same rows
 }
 
@@ -37906,8 +38188,13 @@ async function groupFeatureMenuItems(anchor, row) {
 async function openGroupMoreMenu(anchor, row) {
   // A second press while the fetch is pending is ignored (it would queue a toggle that closes the menu again).
   if (anchor.getAttribute('aria-busy') === 'true') return;
-  const items = runsRowMenuItems(row, anchor).filter((it) => it.label !== 'Select' && it.label !== 'Open feature')
+  let items = runsRowMenuItems(row, anchor).filter((it) => it.label !== 'Select' && it.label !== 'Open feature')
     .map(({ hint, ...it }) => it);   // the list keys do not act on the group page: no key hints there
+  // Shaper slice 4 (D21): in the feature layout the head has no View PR ▾, so its items take the View PR items' place.
+  const one = GROUP_PAGE.route === 'feature' && GROUP_PAGE.requirements ? groupPrList(row) : [];
+  if (one.length) items = [...items.filter((it) => !String(it.label || '').startsWith(VIEW_PR_LABEL)), { sep: true },
+    ...(one.length === 1 ? [{ label: viewPrLabel(one[0].number), icon: 'external', onSelect: () => window.open(one[0].url, '_blank', 'noopener') }] : []),
+    ...groupPrMenuItems(row, anchor)];
   anchor.setAttribute('aria-busy', 'true');
   let feature;
   try { feature = await groupFeatureMenuItems(anchor, row); } finally { anchor.removeAttribute('aria-busy'); }
@@ -38380,7 +38667,6 @@ function setRdMode(screen, mode, tab = '', { focus = true } = {}) {
     // The graph laid out while its section sat in a hidden subtree measured 0px wide;
     // repaint it now that it is visible.
     const r = rdOpenRun();
-    if (r) rdSyncAgentsPlace(screen, rdCtx(r));   // D2 (D11): a deep link to the merged Agents tab lands on Overview
     if (r && changed) paintRdGraph(screen, r);
   }
   if (changed && el.runDetail) el.runDetail.scrollTop = 0;
@@ -38755,14 +39041,14 @@ function paintAwayNote(note, decisions, toQa) {
  *  what kind of ask it was, when, and — when a review answered it — the model and what that review
  *  cost; one row per answer; a row with a reason opens it underneath. The heading adds what every
  *  Away mode review of the run cost, read from the steps (`steps[].auxCosts.away`). */
-function paintAwayAnswers(sec, decisions, steps = []) {
+function paintAwayAnswers(sec, decisions, steps = [], { criteria = false } = {}) {
   if (!sec) return;
   const list = Array.isArray(decisions) ? decisions : [];
   sec.hidden = !list.length;
   const spent = awayTotalText(runCostBreakdown(steps), fmtUsd);
   // The run page repaints on every frame: rebuild only when the answers or the reviews' cost
   // changed, so an open reason, a hover and the keyboard focus survive.
-  const sig = `${JSON.stringify(list)}|${spent}`;
+  const sig = `${JSON.stringify(list)}|${spent}|${criteria}`;
   if (sec.__awaySig === sig) return;
   sec.__awaySig = sig;
   const counts = awayAnswerCounts(list);
@@ -38781,7 +39067,7 @@ function paintAwayAnswers(sec, decisions, steps = []) {
     cap.className = 'rd-slabel';
     const at = d.at ? startedLabel(d.at).slice(0, 5) : '';
     // One review answers the whole ask, so its model and cost are the group's, never a row's.
-    cap.textContent = [askShort(d), at, ...awayAskCaption(d, {
+    cap.textContent = [askShort(d, { criteria }), at, ...awayAskCaption(d, {
       fmtUsd, modelLabel: (id) => modelById(id)?.label || id, fmtFloor: (v) => floorText(v, fmtUsd),
     })].filter(Boolean).join(' · ');
     const ul = document.createElement('ul');
@@ -38862,6 +39148,8 @@ function crpThreadParam() {
 // The Chat view with its run panel open: live frames, History reloads and a waiting route reach the
 // panel the way they reach the Runs page.
 function crpShowsRun() { return currentShownView === 'chat' && crp.open; }
+// The run the panel shows, for its row in the Chats column (a pure read; null while the panel waits on a route).
+chatDeps.openRunRef = () => (crpShowsRun() && !crp.waiting && crp.id ? { kind: crp.kind, id: crp.id } : null);
 
 /** The panel's elements, its shell built on first use (null before the Chat page exists). */
 function crpEls() {
@@ -39099,6 +39387,7 @@ function crpShow(target, tab = '', { replace = false } = {}) {
   // P1: the page context moved — a boot deep link resolving, a hand-off or a resume follow write no hash, so the
   // composer's own hashchange refresh (its MCP preview) never runs for them.
   if (askPanel && typeof askPanel.contextChanged === 'function') askPanel.contextChanged();
+  askPanel?.runPanelChanged?.();   // the Chats column lights the run's row
 }
 
 // A route the panel cannot show yet ('pending': before hello / History) or at all ('missing'): the frame
@@ -39110,6 +39399,7 @@ function crpWait(kind) {
   crpOpenFrame(els);
   crp.waiting = kind;
   runPanel.setPanelNotice(els.root, kind === 'pending' ? runPanel.PANEL_STRINGS.loading : runPanel.PANEL_STRINGS.missing);
+  askPanel?.runPanelChanged?.();
 }
 
 // What a panel id names (routeRunDetail's rules, plus pipeline ids): a run this tab knows — its saved
@@ -39169,6 +39459,7 @@ function closeChatRunPanel({ restoreFocus = false } = {}) {
   const els = crpEls();
   crpUnmount(els);
   crp.open = false;
+  askPanel?.runPanelChanged?.();
   // Shown in the tool panel's Run tab: a close from the address (Back, Escape, leaving Chat) closes that tab too; a tab
   // that left the screen itself (crpTabLeft) stays in the strip.
   if (crp.inTab) {
@@ -39465,8 +39756,9 @@ function rdGlanceRun(r) {
   };
 }
 
-// Agent time: the summed step time, from the live ledger, or the saved total when the ledger is gone.
-function rdAgentMs(r, now = Date.now()) {
+// The summed step time: the run time of a run saved before the clock. From the live ledger, or the
+// saved total when the ledger is gone.
+function rdSummedMs(r, now = Date.now()) {
   return liveTotalMs(r.steps, now) || (typeof r._savedActiveMs === 'number' ? r._savedActiveMs : 0);
 }
 
@@ -39475,7 +39767,7 @@ function rdAgentMs(r, now = Date.now()) {
 function rdElapsedMs(r, now = Date.now()) {
   const live = (r.status === 'running' || r.status === 'starting') && r.pendingQuestion == null;
   const ms = runElapsedMs(r, { now, live });
-  return ms != null ? ms : rdAgentMs(r, now);
+  return ms != null ? ms : rdSummedMs(r, now);
 }
 
 /** Runs redesign slice 4: the raw run the run page's model reads. A live run object (makeRun) carries no `pr`: once
@@ -39495,10 +39787,12 @@ function rdModelRun(r) {
   const watch = (h && h.watch) || r.watch || null;       // D24: the Watch PR fact, when the History row carries it
   const memberPrs = memberPrsOf(h);                      // #784: a workspace run's member PRs roll into the chip
   const inBase = (h && h.inBase) || null;                // D8: the work is already in its base (History, local refs)
-  return pr || watch || memberPrs.length || inBase
-    ? { ...base, ...(pr ? { pr } : {}), ...(watch ? { watch } : {}), ...(memberPrs.length ? { memberPrs } : {}), ...(inBase ? { inBase } : {}) } : base;
+  const prUnknown = !!(h && h.prUnknown);
+  return pr || watch || memberPrs.length || inBase || prUnknown
+    ? { ...base, ...(pr ? { pr } : {}), ...(watch ? { watch } : {}), ...(memberPrs.length ? { memberPrs } : {}), ...(inBase ? { inBase } : {}),
+      ...(prUnknown ? { prUnknown } : {}) } : base;
 }
-const rdModel = (r) => runModel(rdModelRun(r), { memo: memoFor(r.pipelineId || r.runId) });
+const rdModel = (r) => runModel(rdModelRun(r), { memo: memoFor(r.pipelineId || r.runId), smallRunsOn: flagOn('shaperSmallRuns') });
 /** `r` is the live run from `runs` (never paintRdGlance's rdGlanceRun display copy), so the memo and the PR lookup
  *  key on the real run. Returns the model, which paintRdGlance's is-link toggle reads. */
 function paintRdStatus(screen, r) {
@@ -39575,10 +39869,11 @@ function paintRdActions(screen, r, m = rdModel(r)) {
     pool: [pause, stop],                                  // a "Pause" left from a run that has ended is hidden
     // Slice 2: Archive and Report live in the ⋯ (runMoreItems); slice 3: the head actions in the card head (run-head.mjs).
     // The full page draws the waiting question right under its header, on every tab: an Answer that only scrolls to it
-    // is noise there. The Chat panel keeps it.
+    // is noise there. The Chat panel keeps it unless it draws a plain run's form, whose own button is the one primary.
     // The Prototype ask is answered on the feature card only: the panel has no Answer for it either.
     // Small runs C3 (D12): a stop's card draws its own primary on the page and in the panel: no bar Answer beside it.
-    skip: [...MENU_ACTIONS, ...HEAD_ACTIONS, ...(screen.dataset.presentation === 'panel' && !(r.pendingQuestion && (r.pendingQuestion.kind === 'prototype' || r.pendingQuestion.stop)) ? [] : ['answer'])],
+    skip: [...MENU_ACTIONS, ...HEAD_ACTIONS, ...(screen.dataset.presentation === 'panel' && !(r.pendingQuestion && (r.pendingQuestion.kind === 'prototype' || r.pendingQuestion.stop))
+      && !plainFormDrawn(screen.querySelector('.rd-questions'), r) ? [] : ['answer'])],
     // The model reads pausing as paused, but chatRunControls.resume does nothing while the run is still live.
     disable: { 'ask-changes': "Ask for changes from the run's chat", ...(st === 'pausing' ? { resume: 'Pausing…' } : {}) },
     labels: { answer: answerLabelOf(screen.querySelector('.rd-questions')) },
@@ -39617,6 +39912,7 @@ function repaintOpenRunGroupLine() {
   if (runDetailState && runDetailState.screen) {
     const r = runs.get(runDetailState.runId);
     if (r) paintRdStatus(runDetailState.screen, r);
+    if (r && flagOn('shaperSmallRuns')) rdUpdateSections(r);   // slice 7 (D9): the Agents rows read the feature's mark, known once the groups load
   }
   const hd = histDetailState;
   if (hd && hd.screen && hd.record) {
@@ -39686,7 +39982,7 @@ function paintRdGlance(screen, r) {
   const liveDiff = terminal ? null : rdDiffBadge(live);
   paintGlanceFacts(glance, {
     summary: folder ? null : summary, changes: terminal ? fc : null, diffHref: `#${rdHash(r.runId, 'details', 'diff')}`, liveFiles: liveDiff != null && liveDiff !== '' ? Number(liveDiff) : null,
-    activeMs: rdElapsedMs(r), agentMs: rdAgentMs(r), cost: runCostKnown(r.runEngine, r.runEngines) !== 'none' ? (r.totalCostUsd || 0) : null,
+    activeMs: rdElapsedMs(r), cost: runCostKnown(r.runEngine, r.runEngines) !== 'none' ? (r.totalCostUsd || 0) : null,
     costNote: glanceCostNote(r, costSummaryText(runCostBreakdown(r.steps, r.totalCostUsd), fmtUsd)),
     ticking: (r.status === 'running' || r.status === 'starting') && r.pendingQuestion == null,
     costTags: costTagsFact(r.tags, r.projectDir, () => rdRepaintOpenGlance(r.pipelineId), r.workspaceId ? 'workspace' : 'project'),
@@ -39853,48 +40149,7 @@ const costTagsFact = (tags, projectDir, onLoad, target = 'project') => {
   return (tags || []).length || missing.length ? { tags: tags || [], missing } : null;
 };
 
-function glanceTiles({ summary = null, liveFiles = null, activeMs = null, agentMs = null, cost = null, costNote = '', ticking = false, changes = null, diffHref = '' } = {}) {
-  const tiles = document.createElement('div');
-  tiles.className = 'rd-stats';
-  const tile = (big, small, cls = '') => {
-    const t = document.createElement('div');
-    const b = document.createElement('b');
-    if (cls) b.className = cls;
-    if (typeof big === 'string') b.textContent = big; else b.appendChild(big);
-    const sm = document.createElement('span');
-    sm.textContent = small;
-    t.append(b, sm);
-    return t;
-  };
-  if (activeMs != null) tiles.append(tile(fmtDuration(activeMs) || '0s', 'time', ticking ? 'run-time' : ''));
-  // Agent time: the summed step time, only when parallel work made it larger than the run time.
-  if (activeMs != null && showAgentTime(agentMs, activeMs, fmtDuration)) {
-    const agent = tile(fmtDuration(agentMs), 'agent time', ticking ? 'run-agent-time' : '');
-    agent.title = 'Total time of all agents, parallel work added up';
-    tiles.append(agent);
-  }
-  if (cost != null) tiles.append(tile(fmtUsd(cost), costNote || 'cost'));
-  if (changes) tiles.append(tile(renderCountsNode(document, changes), 'files changed', 'fc-tile'));
-  else if (summary) {
-    const files = (summary.filesNew || 0) + (summary.filesChanged || 0);
-    const filesTile = tile(hdFileCountsNode(document, { added: summary.linesAdded || 0, removed: summary.linesRemoved || 0 }),
-      `${files} file${files === 1 ? '' : 's'} changed`);
-    if (diffHref) {
-      // The tile opens the diff, like the Overview's "Open the diff" (audit F-22).
-      const a = document.createElement('a');
-      a.className = 'rd-stat-link';
-      a.href = diffHref;
-      const counts = filesTile.querySelector('b');
-      counts.replaceWith(a);
-      a.appendChild(counts);
-    }
-    tiles.append(filesTile);
-  } else if (liveFiles != null) {
-    tiles.append(tile(String(liveFiles), `file${liveFiles === 1 ? '' : 's'} changed`));
-  }
-  tiles.dataset.n = String(tiles.childElementCount);
-  return tiles.childElementCount ? tiles : null;
-}
+function glanceTiles(opts) { return glanceTilesOf(document, opts, { duration: fmtDuration, usd: fmtUsd, fileCounts: hdFileCountsNode }); }
 // The run's cost tags in the facts block's Cost tags row (D15, run 3 D8; its dt is the label). The chips, then a dashed
 // slot per missing required key; on a finished run paintHdTags appends its Add / Edit control last (D16).
 function costTagsRow(doc, { tags, missing }) {
@@ -39928,10 +40183,9 @@ function paintGlanceFacts(glance, opts) {
   }
   syncFacts(screen.querySelector('.rd-kv'));
 }
-// Everything but the ticking texts (the time, the first tile, and agent time): a ticking row need not
-// be rebuilt for them. Agent time keeps its PRESENCE, so the tile appearing or going still rebuilds.
+// Everything but the first tile's ticking time: a ticking row need not be rebuilt for it.
 function sigRest(tiles) {
-  return tiles ? [...tiles.children].slice(1).map((t) => (t.querySelector('.run-agent-time') ? 'agent time' : t.textContent)).join('|') : '';
+  return tiles ? [...tiles.children].slice(1).map((t) => t.textContent).join('|') : '';
 }
 
 // The finished headline's PR input (glanceCopy): the PR's own state, or what is known.
@@ -39944,6 +40198,7 @@ function glancePrInput(record) {
   if (record.inBase) return 'IN_BASE';                    // D8: no PR of its own, its work already in its base
   if (record.sameAsSource && record.mergeBack?.merged !== false) return 'UNAVAILABLE';   // on the source (head == base): no PR, no "checking" placeholder
   if (!prHostAvailable()) return 'UNAVAILABLE';
+  if (record.prUnknown) return 'UNKNOWN';                 // a PR could exist and was never read
   if (pr === undefined) return 'PENDING';
   return histPrEligible(record) ? 'NONE' : 'UNAVAILABLE';
 }
@@ -40084,7 +40339,7 @@ function paintPrCta(slot, { state = 'none', href = '', onClick = null, cls = '',
  *  a live run has none), `m` the page model, `kept` screen._headKept, `repaint` the page's head painter.
  *  Side effect: it starts the PR status reads it needs (the feed's, and each open workspace member's through
  *  ensurePrStatus); a landed member read calls `repaint`, which then finds it cached, so it cannot loop. */
-function headFactsOf(screen, rec, { m, mode, gitChrome, folder, canTry, tryIt = null, kept, repaint, liveSource = '', liveBranch = '', pipelineId = '' }) {
+function headFactsOf(screen, rec, { m, mode, gitChrome, folder, canTry, tryIt = null, kept, repaint, liveSource = '', liveBranch = '', pipelineId = '', published = null, baseLine = null }) {
   // recHasNoRemote reads the status the Projects page loads: a run opened first asks for it, once, and repaints when it lands.
   if (!syncChipsLoaded && rec && rec.target !== 'workspace' && typeof repaint === 'function') { syncChipsWaiters.add(repaint); refreshSyncChips(); }
   const ws = !!rec && rec.target === 'workspace' && hasWsMembers(rec);
@@ -40107,7 +40362,8 @@ function headFactsOf(screen, rec, { m, mode, gitChrome, folder, canTry, tryIt = 
   const group = routeGroupOf(home, { sourceBranch: source, histOf });
   // Shaper small runs s5 (D10): a marked feature's member reads its head from the shared run status.
   const sliceStatus = home && home.row && home.row.smallRuns && home.member && home.member.slice
-    ? memberStatusOf(home.row.members)(home.member) : null;
+    ? memberStatusOf(home.row.members, { working: true, form: stopLead.plain() ? 'plain' : 'technical', names: plainRunNames(home.row.members) })(home.member) : null;   // slice 8 (D8)
+  const sliceWork = sliceStatus && home.member.snap ? runWorking(home.member.snap) : null;   // slice 7 (D12): the head's stage and step
   const prExempt = knownPrExempt((rec && rec.id) || pipelineId);
   return {
     m, mode, gitChrome, folder, canTry, tryIt, kept, level: currentLevel(),
@@ -40123,6 +40379,7 @@ function headFactsOf(screen, rec, { m, mode, gitChrome, folder, canTry, tryIt = 
     branch: (rec && rec.branch) || liveBranch || '',
     group,
     sliceStatus,
+    sliceWork,
     groupPending: !group && routeGroupsPending(),   // D2: never guess the landing branch before the groups answer
     pr: own, prInput: glancePrInput(rec), prStatus, watch: (rec && rec.watch) || null,
     prExempt,   // C5: a Verifier's route says why it opens no PR
@@ -40132,6 +40389,8 @@ function headFactsOf(screen, rec, { m, mode, gitChrome, folder, canTry, tryIt = 
     push: !!rec && !!rec.sameAsSource && rec.target !== 'workspace' && rec.mergeBack?.merged === true && !!rec.sourceBranch,
     notMergedBack: !!rec && !!rec.sameAsSource && rec.mergeBack?.merged === false,
     pushState: (rec && rec.push) || null,
+    // Issue 1692: the saved page's branch facts (paintHdPublish's answer, the stored base check); null elsewhere.
+    published: ws ? null : published, baseLine: ws ? null : baseLine,
   };
 }
 
@@ -40149,11 +40408,14 @@ function routeGroupsPending() {
 function paintRunHead(screen, f, h) {
   const head = headModel(f);
   const block = screen.querySelector('.rd-sheet .run-status');
-  const m = sliceHeadModel(head.status ? { ...f.m, ...head.status, lineSaysState: false } : f.m, f.sliceStatus);
-  paintRunStatus(block, m, { lead: false });
+  const m = sliceHeadModel(head.status ? { ...f.m, ...head.status, lineSaysState: false } : f.m, f.sliceStatus, f.sliceWork);
+  // Issue 1692: a finished run whose card has a route says its reason in the state line; the card keeps no head row.
+  const route = routeModel(f);
+  const inLine = !!route && head.key !== 'live';
+  paintRunStatus(block, m, { lead: false, rest: !inLine });
   // `screen` is the saved page's glance: the header is the run screen's.
   const line = screen.closest('.rd, .hd')?.querySelector('.run-state-line');
-  paintStateLine(line, m, { stageBar: stageBarOf(m) });
+  paintStateLine(line, m, { stageBar: stageBarOf(m), rest: inLine });
   const slot = screen.querySelector('.rd-head-acts .rd-pr-slot');
   const c = head.cta;
   if (!c) paintPrCta(slot, { state: 'none' });
@@ -40164,7 +40426,12 @@ function paintRunHead(screen, f, h) {
   renderHeadButtons(screen.querySelector('.rd-head-acts'), head, slot, h);
   if (slot && slot._prMenuOpen) slot._prMenuOpen(f);
   // storage: app.js's guarded localStorage (reading window.localStorage throws with site data blocked).
-  renderRoute(screen.querySelector('.rd-route'), routeModel(f), { ...h, storage: localStorage, onCopy: (btn, name) => copyFromButton(btn, name) });
+  // Issue 1692: the head's buttons end the route's current row; with no route they stay in the card's head.
+  const acts = slot ? slot.parentNode : screen.querySelector('.rd-head-acts');
+  const home = screen.querySelector('.rd-sheet-head');
+  renderRoute(screen.querySelector('.rd-route'), route, { ...h, storage: localStorage, onCopy: (btn, name) => copyFromButton(btn, name), acts, actsHome: home });
+  // With its buttons on the route and nothing left to say, the card's head row is gone (a workspace's may get a Publish).
+  if (home) home.classList.toggle('is-bare', !f.workspace && !!acts && acts.parentNode !== home && !block?.querySelector(':scope > :not([hidden])'));
   return head;
 }
 
@@ -40188,13 +40455,37 @@ function paintHdHead(screen, record, data) {
     folder: bar ? { state: bar.state, total: changesCounts(changes).total, dir: record.projectDir || '' } : null,
     canTry: hdCanTry(record, st, held.retained, held.provisional),
     tryIt: tryFactsOf(rec),                             // past Check out: its setup, then the first service
+    published: screen._headPublish || null, baseLine: baseLineOf(record, data),
   });
+  const now = () => [hdCurrentRecord(record), (histDetailState && histDetailState.screen === screen && histDetailState.data) || data];
   paintRunHead(glance, f, headHandlers(glance, () => hdCurrentRecord(record), { kept, ctaCls: 'hd-g-pr', folderTotal: f.folder ? f.folder.total : 0,
-    onCreate: () => { const b = screen.querySelector('.hd-pr'); if (b) b.click(); }, onActions: () => hdGoDetails('actions') }));
+    onCreate: () => { const b = screen.querySelector('.hd-pr'); if (b) b.click(); }, onActions: () => hdGoDetails('actions'),
+    branch: {
+      publish: () => { const [r, d] = now(); const ms = screen._headPublishMembers || []; if (ms.length) openPublishModal(screen, r, d, ms.filter((x) => x.state !== 'diverged')); },
+      base: (action, b) => { const [r, d] = now(); const m = hdBaseMembers(r, d)[0]; if (m) hdBaseAction(screen, r, d, m, action, b); },
+    } }));
 }
 
+/** Issue 1692: the run's stored base check as the route shows it (run-head.mjs baseLines), or null: a workspace keeps
+ *  its per-repository lines, and a branch that needs nothing has no line. `recheck` and `prOpen` are hdBaseItem's rules. */
+function baseLineOf(record, data) {
+  const st = (data && data.state) || {};
+  if (!gitOn() || record.target === 'workspace' || st.target === 'workspace') return null;
+  const status = String(st.status || record.status || '').toLowerCase();
+  if (!BASE_FINISHED.has(status) || !record.id || !isGitRun(hdRunOf(record, data))) return null;
+  const m = hdBaseMembers(record, data)[0];
+  if (!m || !hdBaseNeedsLine(m)) return null;
+  const md = baseCheckModel(m.rec);
+  const quiet = ['none', 'up-to-date', 'no-branch'].includes(md.status);   // shown only for a pending resolution or an answer
+  return { tone: md.tone, label: quiet ? '' : md.label, when: md.when, files: md.files, more: md.more, canUpdate: md.canUpdate, canResolve: md.canResolve,
+    recheck: md.status === 'error' || m.resolving, prOpen: m.prOpen, msg: (hdBaseMsgsFor === record.id && hdBaseMsgs.get('')) || null };   // another run's answer is never shown
+}
+
+/** Issue 1692: a head button's id to its base-check route (hdBaseAction). */
+const BRANCH_ACTIONS = Object.freeze({ 'base-update': 'update-branch', 'base-recheck': 'base-check', 'base-pipeline': 'resolve-pipeline', 'base-terminal': 'resolve-terminal' });
+
 /** Slice 3 (D11): the head buttons' and the route's calls. `cur()` re-reads the record at click time. */
-function headHandlers(screen, cur, { onCreate, kept, ctaCls = '', folderTotal = 0, onActions = null }) {
+function headHandlers(screen, cur, { onCreate, kept, ctaCls = '', folderTotal = 0, onActions = null, branch = null }) {
   const scopeOf = (memberKey) => { const rec = cur(); return { id: rec.id, projectKey: rec.projectKey, ...(memberKey ? { memberKey } : {}) }; };
   const feed = () => screen.querySelector('.rd-pr-feed');
   return {
@@ -40216,7 +40507,14 @@ function headHandlers(screen, cur, { onCreate, kept, ctaCls = '', folderTotal = 
       if (id === 'apply-kept') return kept && kept.onApply(b);
       if (id === 'discard-folder') return folderDiscardFlow({ pipelineId: rec.id, total: folderTotal });
       if (id === 'apply-folder') return folderApplyFlow({ pipelineId: rec.id, opener: b });
+      // Issue 1692: the branch's own buttons (the saved page gives `branch`).
+      if (id === 'publish') return branch && branch.publish();
+      if (BRANCH_ACTIONS[id]) return branch && branch.base(BRANCH_ACTIONS[id], b);
       return undefined;
+    },
+    onHeadMenu(b, anchor, main) {
+      openMenu({ doc: document, anchor, align: 'end', label: b.label,
+        items: b.menu.map((it) => ({ label: it.label, icon: it.icon, onSelect: () => this.onHead(it.id, main) })) });
     },
     onMenu: (anchor, f) => {
       // Opens at once from the cache (Copy PR link needs no status); a cold or failed read only lacks the Watch item.
@@ -40323,11 +40621,15 @@ async function resolvePrFlow(btn, scope, feed) {
 /** One ship flow (D12): a group's View PR ▾ / View PRs ▾ menu, prMenuItems' words; several PRs add Watch PRs and
  *  Copy PR links. */
 function openGroupPrMenu(row, anchor) {
+  toggleMenu({ doc: document, anchor, host: anchor.closest('.btn-split'), className: 'btn-split-menu rd-pr-menu', label: 'Pull request',
+    items: groupPrMenuItems(row, anchor) });
+}
+/** The group's PR items (prMenuItems), for View PR ▾ and, in the feature layout, the page's ⋯ (slice 4, D21). */
+function groupPrMenuItems(row, anchor) {
   const prs = groupPrList(row).map((p) => ({ ...p, watch: null,
     scope: { id: p.pipelineId, projectKey: (row.members.find((mb) => mb.pipelineId === p.pipelineId) || {}).projectKey || '' } }));
   const many = prs.length > 1;
-  toggleMenu({ doc: document, anchor, host: anchor.closest('.btn-split'), className: 'btn-split-menu rd-pr-menu', label: 'Pull request',
-    items: prMenuItems(prs, { level: currentLevel(),
+  return prMenuItems(prs, { level: currentLevel(),
       onWatch: (p, b) => togglePrWatch(b, p.scope, null),
       onCopy: (p) => copyPrLink(p.url),
       onOpen: (p) => window.open(p.url, '_blank', 'noopener'),
@@ -40342,7 +40644,7 @@ function openGroupPrMenu(row, anchor) {
           try { await navigator.clipboard.writeText(all.map((p) => p.url).join('\n')); notify({ tone: 'ok', title: 'PR links copied' }); }
           catch { notify({ tone: 'err', title: 'Could not copy the links' }); }
         },
-      } : {}) }) });
+      } : {}) });
 }
 async function copyPrLink(url) {
   try { await navigator.clipboard.writeText(url); notify({ tone: 'ok', title: 'PR link copied' }); }
@@ -40650,7 +40952,7 @@ function renderRdPrStatus(host, scope, s) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'rd-prs-link';
-      b.textContent = 'Resolve';
+      setRunButton(b, 'Resolve');
       b.title = 'Merge the base branch into this pull request in a fix run, then push';
       b.addEventListener('click', async () => {
         b.disabled = true;
@@ -40816,7 +41118,10 @@ function paintShaperWait(screen, r) {
   const glance = screen.querySelector('.rd-glance');
   const host = screen.querySelector('.rd-questions');
   if (!glance || !host) return;
-  const wait = shaperWait(r, true);
+  // Slice 8 (D5, D6): a held answer is one receipt line, not a question, so the status card and its still bar stay.
+  const pq = r.pendingQuestion;
+  const info = flagOn('shaperSmallRuns') && pq && pq.stop ? sliceInfoFor(r.pipelineId, () => { if (glance.isConnected) paintShaperWait(screen, r); }) : null;
+  const wait = info && info.stop && info.stop.held ? null : shaperWait(r, true);
   if (wait) glance.dataset.shaperWait = wait;
   else delete glance.dataset.shaperWait;
 }
@@ -41701,7 +42006,6 @@ function showWelcome({ force = false } = {}) {
   const modal = document.getElementById('welcome-modal');
   if (!modal || (!force && (gs.welcomeShown || gs.status?.welcomeSeen))) return;
   gs.welcomeShown = true;
-  try { markWhatsNewSeen(localStorage); } catch { /* blocked storage: the note just shows */ }   // nothing is "new" to a new install
   if (gsWelcomeUnbind) { gsWelcomeUnbind(); gsWelcomeUnbind = null; }   // A6: never two sets of door listeners
   setMobileNavOpen(false);   // a phone drawer opened before the onboarding fetch landed must not stay up behind the dialog
   const close = () => { modal.classList.add('hidden'); if (gsWelcomeUnbind) { gsWelcomeUnbind(); gsWelcomeUnbind = null; } worca.maybeDialog(); };
@@ -42408,6 +42712,8 @@ const howItWorks = createHowItWorks({
   startTour: startGuide,
 });
 howItWorks.mount();
+// The Chats list's head is built by the panel (chats-column.mjs): it asks for its button when it mounts.
+chatDeps.howtoButton = () => howItWorks.button('chat');
 const navLinks = $$('.nav button[data-nav], #acct-settings');
 // workflows took over composer, agents, scripts and agent-create (see MOVED_ROUTES); workspaces + workspace-create are appended.
 // workspace-create is in the array (so deep-links resolve) but has no nav link.
@@ -42790,10 +43096,6 @@ function showView(name, param = '') {
       openGroupPane(name, decodeURIComponent(rawId), tab, { reentered: prevView !== 'feature' && prevView !== 'group', at });
     }
     paintRunsList();
-    // §5a.9: the one-time What's new note above the list (idempotent; gone for good after Got it).
-    paintWhatsNew(document.getElementById('runs-whats-new'), {
-      storage: { getItem: (k) => localStorage.getItem(k), setItem: (k, v) => localStorage.setItem(k, v) },
-      focusAfter: document.querySelector('.runs-head-title') });
     syncRunsPane();
   }
   if (name === 'stats') loadStatsView();
@@ -43170,6 +43472,7 @@ function mcpTab() {
       modal: connectorLayers.modal,
       sheet: connectorLayers.sheet,
       notify: (o) => notify(o),
+      howto: howItWorks.button('connectors', { size: 'md' }),
     });
   }
   return mcpViewCtl;
@@ -43225,9 +43528,13 @@ function paintNav(name, param) {
   });
   paintTopnavTitle(navSection === 'design' ? 'design' : name);
 }
-/** A design chat's design mounted or left after the route painted (the chat loads first): light the row again. */
+/** A design chat's design mounted or left after the route painted (the chat loads first): light the row again, and
+ *  name How it works for it, as showView does. Only while Chat shows, so the route How it works holds is Chat's. */
 function repaintChatNav() {
-  if (currentShownView === 'chat') paintNav('chat', parseHash()[1]);
+  if (currentShownView !== 'chat') return;
+  const param = parseHash()[1];
+  paintNav('chat', param);
+  howItWorks.syncRoute(navSectionOf('chat', param) === 'design' ? 'design' : 'chat');
 }
 
 // Nav clicks only update the hash; the single hashchange listener drives
@@ -43249,8 +43556,7 @@ navLinks.forEach((b) =>
   b.className = 'btn btn-sm btn-primary runs-new';
   b.id = 'runs-new';
   b.dataset.minLevel = 'simple';
-  b.innerHTML = iconSvg('run', 14);
-  b.append('New');
+  b.replaceChildren(runIcon(document), 'New');
   b.setAttribute('aria-label', 'New run');
   b.title = 'New run';
   $('#runs-new-slot')?.replaceChildren(b);
@@ -43370,13 +43676,11 @@ function timerTick() {
     if (!hosts.length) continue;
     const now = Date.now();
     const elapsed = fmtDuration(rdElapsedMs(r, now));
-    const agent = fmtDuration(rdAgentMs(r, now));
     const durs = durByNode(r.steps, now, true);
     for (const host of hosts) {
       // querySelectorAll, not querySelector: the detail screen carries the header
       // elapsed AND the Overview ELAPSED stat card, both tagged `.run-time`.
       for (const timeEl of host.querySelectorAll('.run-time')) timeEl.textContent = elapsed;
-      for (const timeEl of host.querySelectorAll('.run-agent-time')) timeEl.textContent = agent;
       // The glance's step times (its status line and Now rows), each from when it started.
       for (const el of host.querySelectorAll('[data-since]')) {
         const t = new Date(el.dataset.since).getTime();
@@ -43445,6 +43749,11 @@ function enterChatView(param = '', prevView = null) {
   }
   askPanel?.open({ threadId });
   if (designStart) askPanel?.startDesign({ all: designAll });
+  if (chatComposerAdd) {
+    const add = chatComposerAdd;
+    chatComposerAdd = null;
+    chatAddToComposer(add);
+  }
   // The New run link's entry: consumed on ANY Chat entry, so a stale one (home never reached) can't arm a later visit.
   if (pendingShapeEntry) {
     const { text } = pendingShapeEntry;
@@ -43518,6 +43827,14 @@ function paintChatUnread(on) {
 for (const a of document.querySelectorAll('.brand a.logo, .brand a.logo-mark')) {
   a.addEventListener('click', (e) => { if (currentShownView === 'chat' && location.hash === '#chat') e.preventDefault(); });
 }
+/** openChat's quote and text, added to the composer of the chat on screen. */
+function chatAddToComposer({ quote, text }) {
+  // Pinpoint (#669): a quoted span rides above the composer as a chip and goes with the next message.
+  if (quote) askPanel?.setQuote(quote);
+  const add = String(text ?? '').trim();
+  if (add) askPanel?.appendToComposer(add);
+  else if (currentShownView === 'chat' || quote) document.querySelector('[data-chat-page] textarea.ask-input')?.focus();
+}
 /** Every Ask entry point outside the chat (R3): go to Chat — home, or that chat — then add `text` to the composer
  *  WITHOUT sending, so several can stack and the user presses send once. */
 function openChat({ text = '', threadId = null, quote = null } = {}) {
@@ -43539,14 +43856,12 @@ function openChat({ text = '', threadId = null, quote = null } = {}) {
   if (!(currentShownView === 'chat' && !id)) {
     const target = id ? `chat/${id}` : 'chat';
     chatEntryPending = !id;                    // a bare #chat from an entry point reopens the LAST chat (enterChatView)
+    chatComposerAdd = { quote, text };         // the composer is still the chat being left until the route lands
     if (location.hash.slice(1) === target) showView('chat', id);   // no hashchange fires for the same address
     else location.hash = target;
+    return;
   }
-  // Pinpoint (#669): a quoted span rides above the composer as a chip and goes with the next message.
-  if (quote) askPanel?.setQuote(quote);
-  const add = String(text ?? '').trim();
-  if (add) askPanel?.appendToComposer(add);
-  else if (currentShownView === 'chat' || quote) document.querySelector('[data-chat-page] textarea.ask-input')?.focus();
+  chatAddToComposer({ quote, text });
 }
 /** chatDeps.openRunPanel's P1 default (P4 swaps in the panel): the run's own page — Running while this tab has the
  *  run, else its History page. `opts.tab` opens that Details tab (Running calls Q&A `qa`, History `clarify`). */
@@ -44757,7 +45072,7 @@ const chatHomeTimers = {
 };
 const chatIntent = installIntentAddon({ onSend: () => { chatHome?.armFlip(); } });
 const chatRole = installRolePicker({ intent: chatIntent });
-installGuideLine({ intent: chatIntent, role: () => chatRole.role(), onRoleChange: (fn) => chatRole.onChange(fn), timers: chatHomeTimers });
+installGuideLine({ intent: chatIntent });
 const chatRoleRow = mountRoleSetting(document.getElementById('chatRoleHost'), chatRole, { doc: document });
 
 // ── Chat home (worca Chat P6) ──────────────────────────────────────────────────────────────────────────────
@@ -45210,10 +45525,12 @@ const overviewDeps = {
   workspaceOf: (id) => { const w = workspaceById(id); return w ? { name: w.name } : null; },
   actionsRunning: () => state.actionsRunning || [],
   onActions: (fn) => { runningActionsListeners.add(fn); return () => runningActionsListeners.delete(fn); },
+  onRunPr: (fn) => { runPrListeners.add(fn); return () => runPrListeners.delete(fn); },
   stopAction: (s) => stopActionInstance(s),
   openService: (s) => openServiceInBrowser(s),
   showSession: (id) => toolPanel?.showSession(id),
   go: (hash) => { window.location.hash = hash; },
+  openRun: (ref, opts) => chatDeps.openRunPanel(ref, opts),   // a chat's run row: the run cards' opener (the chat's Run tab)
   openInPanel: (o) => chatDeps.openInPanel(o),
   openFiles: (o) => chatDeps.openFiles(o),
   openOutFile: (threadId, path) => openChatFile({ threadId, path, root: 'out' }),
