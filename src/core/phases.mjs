@@ -20,7 +20,7 @@ import { readClarify, readReview } from './protocol.mjs';
 import { writeClarify, readClarifyRow } from './artifacts.mjs';
 import { renderDirectionsBlock } from './directions.mjs';
 import { basename, dirname, join } from 'node:path';
-import { runScratchDir } from './run-manifest.mjs';
+import { runScratchDir, playwrightSocketsDir } from './run-manifest.mjs';
 import { LIMITS } from '../shared/workspace-map/limits.mjs';
 import { QUOTED_TEXT_NOTE, ROLE_QUOTE_LABELS } from '../shared/workspace-map/render.mjs';
 
@@ -925,8 +925,9 @@ export function runOpts(ctx, { role, prompt, systemPrompt, allowedTools }) {
   const ceilEnv = ctx.workMode === 'none' && ctx.projectDir ? { GIT_CEILING_DIRECTORIES: dirname(ctx.projectDir) } : null;
   // A detached run's temp files live in its own scratch folder, which teardown removes: an agent's test run and its
   // clones never pile up in the machine's temp dir. Claude Code keeps its own scratchpad under CLAUDE_CODE_TMPDIR.
+  // A Playwright MCP server's sockets would not fit under it (playwrightSocketsDir).
   const scratch = runScratchDir(ctx.runRoot);
-  const scratchEnv = scratch ? { TMPDIR: scratch, CLAUDE_CODE_TMPDIR: scratch } : null;
+  const scratchEnv = scratch ? { TMPDIR: scratch, CLAUDE_CODE_TMPDIR: scratch, PWTEST_SOCKETS_DIR: playwrightSocketsDir() } : null;
   const addDirs = [ctx.memoryMount, scratch].filter((d) => typeof d === 'string' && d);
   const excluded = bridgedModelInfo(c.model)?.excludeTools;
   const allowed = effectiveAllowedTools(allowedTools, ctx.node?.tools, ctxFanOut(ctx));
