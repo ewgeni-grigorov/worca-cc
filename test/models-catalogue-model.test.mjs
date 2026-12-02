@@ -3,7 +3,7 @@
 // numbers in the test names are the plan's rules (1 rows … 12 selected); the fixture is the shared one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCatalogue, displayName, CATALOGUE_VIEW_DEFAULT } from '../ui/public/models/catalogue-model.mjs';
+import { buildCatalogue, displayName, catalogueFolded, CATALOGUE_VIEW_DEFAULT } from '../ui/public/models/catalogue-model.mjs';
 import { data } from './helpers/models-catalogue-fixture.mjs';
 
 const D = CATALOGUE_VIEW_DEFAULT;
@@ -19,14 +19,28 @@ const rowIn = (cat, id) => rowsOf(cat).filter((r) => r.id === id);
 /** The fixture with `more` added to one list. */
 const plus = (list, ...more) => data({ [list]: [...data()[list], ...more] });
 
-test('the default view is frozen and folds every harness but Claude Code', () => {
-  assert.deepEqual(D, { query: '', filter: 'all', source: 'any', fold: { claude: false }, open: null });
+test('the default view is frozen and folds every harness but the default one (Claude Code when none is set)', () => {
+  assert.deepEqual(D, { query: '', filter: 'all', source: 'any', fold: {}, open: null });
   assert.ok(Object.isFrozen(D));
   assert.ok(Object.isFrozen(D.fold));
   const loose = build(data(), { query: undefined, filter: undefined, source: undefined, fold: undefined, open: undefined });
   assert.deepEqual(loose, build());
   assert.deepEqual(build(data(), {}), build());
   assert.deepEqual(build(data(), view({ fold: { codex: undefined } })).groups.map((g) => g.open), [true, false, false]);
+});
+
+test('the default harness for new runs starts open, the others folded; the person\'s own fold wins', () => {
+  const opens = (d, v) => build(d, v).groups.map((g) => [g.engine, g.open]);
+  assert.deepEqual(opens(data({ runEngine: 'codex' })), [['claude', false], ['codex', true], ['copilot', false]]);
+  assert.deepEqual(opens(data({ runEngine: 'codex' }), view({ fold: { claude: false, codex: true } })),
+    [['claude', true], ['codex', false], ['copilot', false]], 'own choices');
+  assert.deepEqual(opens(data({ runEngine: 'codex' }), view({ query: 'opus' })).map(([, o]) => o), [true, true], 'searching opens all');
+  // The page's toggle flips this same answer.
+  assert.equal(catalogueFolded({}, 'claude', null), false);
+  assert.equal(catalogueFolded({}, 'claude', 'opencode'), true);
+  assert.equal(catalogueFolded({}, 'opencode', 'opencode'), false);
+  assert.equal(catalogueFolded({ opencode: true }, 'opencode', 'opencode'), true);
+  assert.equal(catalogueFolded(null, 'codex', undefined), true);
 });
 
 test('1–3: groups, sub-groups, order and names', () => {

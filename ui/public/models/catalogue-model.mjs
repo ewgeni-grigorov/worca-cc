@@ -10,7 +10,14 @@ import { credentialBadge } from '../credential-badges.mjs';
 import { providerState } from './provider-state.mjs';
 import { vendorOf, CONNECTION_SUFFIX_RE } from './brand-marks.mjs';
 
-export const CATALOGUE_VIEW_DEFAULT = Object.freeze({ query: '', filter: 'all', source: 'any', fold: Object.freeze({ claude: false }), open: null });
+export const CATALOGUE_VIEW_DEFAULT = Object.freeze({ query: '', filter: 'all', source: 'any', fold: Object.freeze({}), open: null });
+
+/** Whether a harness group is folded: the person's own choice (`fold[engine]`), else every harness but the default for
+ *  new runs (`runEngine`, null reads as Claude Code) starts folded. The page's toggle flips this same answer. */
+export function catalogueFolded(fold, engine, runEngine) {
+  const own = fold && typeof fold === 'object' ? fold[engine] : undefined;
+  return !!(own ?? engine !== (runEngine || 'claude'));
+}
 
 /** The built-in lists and the harness each one runs on: the lists carry no `engine`, and untagged every row would
  *  land in Claude Code. */
@@ -199,7 +206,7 @@ export function buildCatalogue(data, view) {
     }
     if (finding && !(nBuilt + nCustom + (hid ? hit.length : 0))) continue;
 
-    const folded = !!(fold[engine] ?? (engine !== 'claude'));
+    const folded = catalogueFolded(fold, engine, defaultEngine);
     groups.push({
       engine, name: engineLabel(engine), beta: isBetaEngine(engine), ...harnessFacts(d, engine),
       nBuilt,
