@@ -39,9 +39,10 @@ export function runScratchDir(runRoot) {
 
 /** Where Playwright puts its browser sockets in a run whose TMPDIR is the scratch folder. A socket path may be 103 bytes,
  *  and `<scratch>/pw-<hash>/<domain>/<hash>.sock` under a deep run root is longer ("Socket directory path is too long"),
- *  so the sockets stay in the server's own temp dir, where Playwright puts them by default. A value already set wins. */
+ *  so the sockets stay in the server's own temp dir, in a folder per OS user as Playwright's default is. A value already set wins. */
 export function playwrightSocketsDir(env = process.env) {
-  return typeof env.PWTEST_SOCKETS_DIR === 'string' && env.PWTEST_SOCKETS_DIR ? env.PWTEST_SOCKETS_DIR : join(tmpdir(), 'worca-pw');
+  const uid = typeof process.getuid === 'function' ? process.getuid() : 'u';
+  return typeof env.PWTEST_SOCKETS_DIR === 'string' && env.PWTEST_SOCKETS_DIR ? env.PWTEST_SOCKETS_DIR : join(tmpdir(), `worca-pw-${uid}`);
 }
 
 /** Removes a run's scratch folder, whatever else keeps the run root. Never throws. */

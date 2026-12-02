@@ -33,9 +33,10 @@ test('the scratch folder joins the memory mount and wins over a registry env', (
 test('Playwright keeps its sockets out of a deep scratch folder: the server\'s temp dir, or a value already set', () => {
   const o = runOpts({ projectDir: `${ROOT}/repos/shop`, runRoot: ROOT, claudeOpts: {} }, CALL);
   assert.equal(o.spawnEnv.PWTEST_SOCKETS_DIR, playwrightSocketsDir());
-  assert.equal(playwrightSocketsDir({}), join(tmpdir(), 'worca-pw'));
+  const perUser = join(tmpdir(), `worca-pw-${typeof process.getuid === 'function' ? process.getuid() : 'u'}`);
+  assert.equal(playwrightSocketsDir({}), perUser);
   assert.equal(playwrightSocketsDir({ PWTEST_SOCKETS_DIR: '/s' }), '/s');
-  assert.equal(playwrightSocketsDir({ PWTEST_SOCKETS_DIR: '' }), join(tmpdir(), 'worca-pw'));
+  assert.equal(playwrightSocketsDir({ PWTEST_SOCKETS_DIR: '' }), perUser);
   // A socket path may be 103 bytes: <dir>/<domain>/<16 hex>.sock fits with room for Playwright's domain name.
   assert.ok(Buffer.byteLength(join(playwrightSocketsDir({}), 'mcp-domain', '0123456789abcdef.sock')) <= 103);
   // It reaches the server through the run env and, for a registry copy, through the launcher's keep-list.
