@@ -63,6 +63,24 @@ test('2 + 7: a harness with no built-ins gets a group once it has a model, and n
   assert.deepEqual([cursor.name, cursor.beta, cursor.hiddenText, cursor.customText], ['Cursor', true, '', '1 custom']);
 });
 
+test('2: a harness with no models is listed while it is ready, folded and empty; not while unready, unknown or searching', () => {
+  const engines = [{ name: 'claude', ready: true }, { name: 'opencode', ready: true }, { name: 'gemini', ready: false }];
+  const cat = build(data({ engines }));
+  assert.deepEqual(cat.groups.map((g) => g.engine), ['claude', 'codex', 'copilot', 'opencode'], 'ready OpenCode listed; unready Gemini not');
+  const oc = group(cat, 'opencode');
+  assert.deepEqual([oc.name, oc.subs, oc.nBuilt, oc.customText, oc.open], ['OpenCode', [], 0, '', false]);
+  assert.deepEqual(oc.state, { tone: 'ok', text: 'Ready' });
+  assert.equal(oc.emptyText, 'No OpenCode models yet. Add one with Add model.');
+  assert.equal(group(cat, 'claude').emptyText, '', 'a harness with models says nothing');
+  assert.equal(cat.count, BASE, 'an empty group adds no model');
+  assert.equal(group(build(data()), 'opencode'), undefined, 'readiness unknown: not listed');
+  assert.equal(group(build(data({ engines }), view({ query: 'opus' })), 'opencode'), undefined, 'searching: not listed');
+  assert.equal(group(build(data({ engines }), view({ filter: 'used' })), 'opencode'), undefined, 'filtering: not listed');
+  // Its first model: the same group, now with the model and no empty line.
+  const one = group(build(data({ engines, models: [...data().models, { id: 'opencode/big-pickle', engine: 'opencode' }] })), 'opencode');
+  assert.deepEqual([one.subs.map((s) => s.count), one.emptyText], [[1], '']);
+});
+
 test('1: an override hides its built-in and wears the chip', () => {
   const cat = build(plus('models', { id: 'claude-opus-5-5', label: 'My Opus', efforts: ['high'] }));
   const rows = rowIn(cat, 'claude-opus-5-5');

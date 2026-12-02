@@ -129,7 +129,8 @@ function harnessFacts(data, engine) {
  * view = { query, filter: 'all'|'used'|'setup'|'imported', source: 'any'|'yours'|'plugin'|'team'|'project',
  *          fold: { [engine]: boolean }, open: string|null }
  * → { count, chips: { all, used, setup, imported (null when justImported is null) }, groups, noMatch }
- * Group = { engine, name, beta, state, isDefault, canDefault, defaultHint, nBuilt, customText, hiddenText, open, subs }
+ * Group = { engine, name, beta, state, isDefault, canDefault, defaultHint, nBuilt, customText, hiddenText, emptyText, open, subs }
+ *         (emptyText: '' unless the harness has no models and is listed only because it is ready)
  * Sub   = { key, name, builtIn, count (a number, or 'N hidden'), state, fixRow, hide: { on, ariaLabel }|null, note, rows }
  * Row   = { id, name, source, chip, mark: { kind, key }, plugin, used, usedText, state, selected }
  */
@@ -159,10 +160,13 @@ export function buildCatalogue(data, view) {
     return { key, name, builtIn: false, count: 0, state, fixRow: state && state.fix ? key : null, hide: null, note: '', rows: [], ...extra };
   };
 
+  // A harness with no models is listed only while its readiness row says ready (its CLI runs here): one that ships no
+  // built-in list (OpenCode, …) then shows before its first model. Never while a search or filter narrows the list.
+  const readyEngines = new Set((Array.isArray(d.engines) ? d.engines : []).filter((e) => e && e.ready).map((e) => e.name));
   const groups = [];
   for (const engine of MODEL_ENGINE_NAMES) {
     const members = rows.filter((r) => r.harnesses.includes(engine));
-    if (!members.length) continue;
+    if (!members.length && (finding || !readyEngines.has(engine))) continue;
     const custom = new Map();
     for (const r of members) {
       if (r.key === 'builtin' || !matches(r)) continue;
@@ -195,6 +199,7 @@ export function buildCatalogue(data, view) {
       nBuilt,
       customText: nCustom ? `${nBuilt ? '+' : ''}${nCustom} custom` : '',
       hiddenText: hid ? `${built.length} built-in hidden` : '',
+      emptyText: members.length ? '' : `No ${engineLabel(engine)} models yet. Add one with Add model.`,
       open: finding || !folded,
       subs,
     });
