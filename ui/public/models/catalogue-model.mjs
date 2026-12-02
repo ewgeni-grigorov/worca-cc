@@ -162,11 +162,17 @@ export function buildCatalogue(data, view) {
 
   // A harness with no models is listed only while its readiness row says ready (its CLI runs here): one that ships no
   // built-in list (OpenCode, …) then shows before its first model. Never while a search or filter narrows the list.
-  const readyEngines = new Set((Array.isArray(d.engines) ? d.engines : []).filter((e) => e && e.ready).map((e) => e.name));
+  // A harness whose row says not ready is left out while it holds only unused built-ins, as the model picker leaves it
+  // out (model-columns.mjs harnessTree): kept when it is the default, holds a model of the person's, a used one, or
+  // while a search or filter looks for one. No row (readiness not read yet): nothing is known and it is listed.
+  const rowOf = (engine) => (Array.isArray(d.engines) ? d.engines.find((e) => e && e.name === engine) : null);
+  const defaultEngine = d.runEngine || 'claude';
   const groups = [];
   for (const engine of MODEL_ENGINE_NAMES) {
     const members = rows.filter((r) => r.harnesses.includes(engine));
-    if (!members.length && (finding || !readyEngines.has(engine))) continue;
+    if (!members.length && (finding || !rowOf(engine)?.ready)) continue;
+    if (rowOf(engine)?.ready === false && !finding && engine !== defaultEngine
+      && !members.some((r) => r.source !== 'builtin' || r.used)) continue;
     const custom = new Map();
     for (const r of members) {
       if (r.key === 'builtin' || !matches(r)) continue;

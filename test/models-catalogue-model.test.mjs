@@ -254,9 +254,11 @@ test('10: readiness and the default', () => {
   const codex = group(off, 'codex');
   assert.deepEqual([claude.state, claude.isDefault, claude.canDefault, claude.defaultHint], [null, true, false, '']);
   assert.deepEqual([codex.state, codex.isDefault, codex.canDefault, codex.defaultHint], [null, false, true, '']);
+  // Used built-ins keep the unready harnesses listed (the next test leaves them out).
   const cat = build(data({
     engines: [{ name: 'claude', ready: true }, { name: 'codex', ready: false }, { name: 'copilot', ready: false }],
     engineLocks: [{ name: 'copilot', reason: 'Off while the credential broker is on' }],
+    uses: { 'gpt-6-luna': [{ label: 'Plan' }], 'copilot/claude-opus-5.5': [{ label: 'Review' }] },
   }));
   assert.deepEqual(cat.groups.map((g) => [g.isDefault, g.canDefault, g.defaultHint]), [
     [true, false, ''], [false, false, 'Not ready'], [false, false, 'Off while the credential broker is on'],
@@ -274,6 +276,22 @@ test('10: readiness and the default', () => {
   assert.deepEqual(run.groups.map((g) => [g.isDefault, g.canDefault, g.defaultHint]), [
     [false, true, ''], [true, false, ''], [false, false, 'Locked'],
   ]);
+});
+
+test('10: a harness that is not ready is left out while it holds only unused built-ins', () => {
+  const engines = [{ name: 'claude', ready: true }, { name: 'codex', ready: false }, { name: 'copilot', ready: false }];
+  const engs = (d, v) => build(d, v).groups.map((g) => g.engine);
+  assert.deepEqual(engs(data({ engines })), ['claude'], 'only built-ins, none used: left out');
+  assert.deepEqual(engs(data({ engines, uses: { 'gpt-6-luna': [{ label: 'Plan' }] } })), ['claude', 'codex'], 'a used built-in keeps it');
+  const mine = { ...plus('models', { id: 'my-sol', label: 'My Sol', engine: 'codex' }), engines };
+  assert.deepEqual(engs(mine), ['claude', 'codex'], 'a model of yours keeps it');
+  assert.deepEqual(engs(data({ engines, runEngine: 'copilot' })), ['claude', 'copilot'], 'the default harness stays');
+  assert.deepEqual(engs(data({ engines }), view({ query: 'luna' })), ['codex'], 'a search still finds its built-ins');
+  assert.deepEqual(engs(data({ engines: [{ name: 'claude', ready: true }] })), ['claude', 'codex', 'copilot'], 'no row: listed');
+  assert.deepEqual(engs(data()), ['claude', 'codex', 'copilot'], 'readiness unknown: listed');
+  // A hidden built-in that a job still uses keeps its harness too.
+  assert.deepEqual(engs(data({ engines, hiddenBuiltins: { claude: false, codex: true, copilot: false }, uses: { 'gpt-6-luna': [{ label: 'Plan' }] } })),
+    ['claude', 'codex']);
 });
 
 test('11 + 12: used text and the open row', () => {
