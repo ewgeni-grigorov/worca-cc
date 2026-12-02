@@ -20554,7 +20554,9 @@ function catalogueData() {
     providers: mvState.providers ?? null,
     legacy: pp ? list(state.config?.customModels) : [],
     projectName: pp ? pp.split('/').pop() : '',
-    engines: ready === null ? null : MODEL_ENGINE_NAMES.map((name) => ({ name, ready: ready.includes(name) })),
+    // The raw rows, so a not-ready head words its cause (harness-state.mjs); one the answer leaves out is not ready.
+    engines: ready === null ? null : MODEL_ENGINE_NAMES.map((name) => (engineReadyRows || []).find((r) => r && r.name === name)
+      || { name, ready: ready.includes(name) }),
     runEngine: mvState.runEngine,
     engineLocks: MODEL_ENGINE_NAMES.filter((name) => engineLock(name) !== null).map((name) => ({ name, reason: 'Off while the credential broker is on' })),
     justImported: mvState.justImported ?? null,
