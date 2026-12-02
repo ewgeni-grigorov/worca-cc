@@ -711,12 +711,15 @@ export const OPENCODE_SIGNED_OUT_HINT = 'run `opencode auth login`, or set a pro
  * `defaultModel`: whether some spawn of the run names no model (true), every one names one (false), or unknown
  * (undefined: the readiness check). A spawn without a model refuses without the opt-in. The credential check runs with
  * the env the agent gets (`envScrub`, `envAllowlist`): a key only worca has does not count. With no credential, only
- * OpenCode Zen's free models run: a refusal unless every spawn names its model or the user opted in. On OpenCode 2 the
+ * OpenCode Zen's free models run: a warning, never a refusal — a run that would fall to OpenCode's own default already
+ * refused above, and the readiness check (no run, so no model known) must not call the harness not ready when a run
+ * naming a Zen model (`opencode/…`) starts. On OpenCode 2 the
  * credentials come from `auth list --standalone --format json` (the shared service is not needed); 1.x reads
  * `providers list`.
  */
 export function opencodePreflight({ bin = opencodeDefaultBin(), timeoutMs = 15000, envScrub, envAllowlist, defaultModel } = {}) {
   const allowed = defaultModelAllowed();
+  const signedOut = { warning: `no provider credentials in the agent's environment — only OpenCode Zen's free models (opencode.ai) will run; ${OPENCODE_SIGNED_OUT_HINT}` };
   const { env } = composeSpawnEnv({ envScrub, envAllowlist, prefixes: OPENCODE_ENV_PREFIXES });
   const run = (args) => new Promise((resolve) => {
     execCli(OPENCODE_CLI, bin, args, { timeout: timeoutMs, env: { ...env, OPENCODE_DISABLE_AUTOUPDATE: '1' } }, (err, stdout, stderr) => resolve({ err, stdout, stderr }));
@@ -734,20 +737,12 @@ export function opencodePreflight({ bin = opencodeDefaultBin(), timeoutMs = 1500
       const p = await run(['auth', 'list', '--standalone', '--format', 'json']);
       const counts = p.err ? null : parseOpencodeAuth(p.stdout);
       if (!counts) return { warning: `could not tell whether ${bin} has provider credentials (\`${bin} auth list\` said nothing recognizable)` };
-      if (!counts.credentials && !counts.env) {
-        const why = `no provider credentials in the agent's environment — only OpenCode Zen's free models (opencode.ai) will run; ${OPENCODE_SIGNED_OUT_HINT}`;
-        return allowed || defaultModel === false ? { warning: why } : { refusal: `${why}, or set ${OPENCODE_DEFAULT_MODEL_OPT_IN}=1 to allow it` };
-      }
-      return {};
+      return !counts.credentials && !counts.env ? signedOut : {};
     }
     const p = await run(['providers', 'list']);
     const counts = p.err ? null : parseOpencodeProviders(`${p.stdout}\n${p.stderr}`);
     if (!counts) return { warning: `could not tell whether ${bin} has provider credentials (\`${bin} providers list\` said nothing recognizable)` };
-    if (!counts.credentials && !counts.env) {
-      const why = `no provider credentials in the agent's environment — only OpenCode Zen's free models (opencode.ai) will run; ${OPENCODE_SIGNED_OUT_HINT}`;
-      return allowed || defaultModel === false ? { warning: why } : { refusal: `${why}, or set ${OPENCODE_DEFAULT_MODEL_OPT_IN}=1 to allow it` };
-    }
-    return {};
+    return !counts.credentials && !counts.env ? signedOut : {};
   })();
 }
 
