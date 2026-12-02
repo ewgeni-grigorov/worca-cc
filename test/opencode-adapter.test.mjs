@@ -320,6 +320,7 @@ const NO_CREDENTIALS = '└  0 credentials\n└  0 environment variables';
 test('preflight: missing binary refuses; no credentials warns (only Zen\'s free models run); credentials pass', POSIX, async () => {
   await withEnv({ [OPT_IN]: undefined }, async () => {
     assert.match((await opencodePreflight({ bin: join(tmp(), 'nope') })).refusal, /WORCA_OPENCODE_BIN/);
+    assert.equal((await opencodePreflight({ bin: join(tmp(), 'nope') })).cause, 'missing');
     const none = fakeOpencode(tmp(), 'x', { providersText: NO_CREDENTIALS }).bin;
     // The readiness check knows no model: a run naming a Zen model (opencode/…) starts, so the harness is ready.
     const readiness = await opencodePreflight({ bin: none });

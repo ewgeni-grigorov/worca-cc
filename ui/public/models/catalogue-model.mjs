@@ -8,6 +8,7 @@ import { providerRowOf, TRANSLATED_APIS } from '../bridge-view.mjs';
 import { costSummary } from '../models-view.mjs';
 import { credentialBadge } from '../credential-badges.mjs';
 import { providerState } from './provider-state.mjs';
+import { notReadyWord } from './harness-state.mjs';
 import { vendorOf, CONNECTION_SUFFIX_RE } from './brand-marks.mjs';
 
 export const CATALOGUE_VIEW_DEFAULT = Object.freeze({ query: '', filter: 'all', source: 'any', fold: Object.freeze({}), open: null });
@@ -117,15 +118,18 @@ function hiddenNote(finding, k) {
 /** The harness's state, and whether it can become the default for new runs. `engines` null claims nothing. */
 function harnessFacts(data, engine) {
   const engines = Array.isArray(data.engines) ? data.engines : null;
-  const ready = !engines || !!engines.find((e) => e && e.name === engine)?.ready;
+  const row = engines ? engines.find((e) => e && e.name === engine) || null : null;
+  const ready = !engines || !!row?.ready;
   const isDefault = (data.runEngine || 'claude') === engine;
   const lock = (Array.isArray(data.engineLocks) ? data.engineLocks : []).find((l) => l && l.name === engine);
+  // Not ready says why in short (Not installed, Not signed in, Locked, …: harness-state.mjs).
+  const word = notReadyWord(row, { locked: !!lock });
   return {
-    state: engines ? (ready ? { tone: 'ok', text: 'Ready' } : { tone: 'off', text: 'Not ready' }) : null,
+    state: engines ? (ready ? { tone: 'ok', text: 'Ready' } : { tone: 'off', text: word }) : null,
     isDefault,
     canDefault: !isDefault && ready && !lock,
     // A broker-locked harness also reports not ready: the lock says why.
-    defaultHint: isDefault ? '' : lock ? String(lock.reason || '') : !ready ? 'Not ready' : '',
+    defaultHint: isDefault ? '' : lock ? String(lock.reason || '') : !ready ? word : '',
   };
 }
 
