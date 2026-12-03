@@ -896,10 +896,19 @@ function readyEngineRows(onLoad) {
   return engineReadyRows;
 }
 /** The Models view with Add model on `engine`'s sign-in. OpenCode lists its own models, so it opens at that list;
- *  every other sign-in opens at step 1 with the harness picked. */
-function addModelOn(engine) {
-  mvState.openEditorOnLoad = engine === 'opencode' ? { step: 2, where: 'signin', engine } : { where: 'signin', engine };
+ *  every other sign-in opens at step 1 with the harness picked. A model added there goes back to the page that asked
+ *  (the chat, a run card, a workflow); a dialog closed without one stays in Models. */
+function addModelOn(engine, { onAdded = null } = {}) {
+  const back = { hash: location.hash.replace(/^#/, '') || 'chat', onAdded };
+  mvState.openEditorOnLoad = engine === 'opencode' ? { step: 2, where: 'signin', engine, back } : { where: 'signin', engine, back };
   showView('models');
+}
+/** Back to the page a picker's Add model came from, its `onAdded` told the ids that landed (the chat picks one). */
+function returnAfterAdd(back, ids) {
+  location.hash = back.hash;
+  if (typeof back.onAdded === 'function' && ids.length) {
+    try { void Promise.resolve(back.onAdded(ids)).catch(() => { /* the page's own trouble */ }); } catch { /* the page's own trouble */ }
+  }
 }
 /** Readiness only matters to a usage-limit pause an engine hit: any other run never asks. */
 const readyFor = (pause, onLoad) => (pause?.reason === 'usage_limit' && pause?.limitEngine ? readyEngines(onLoad) : null);
@@ -20643,7 +20652,9 @@ const mvState = {
   // Importing is step 2 of Add model (models-menu P5): its state lives in `dlg`, not here. copilotModels stays —
   // it feeds the editor's upstream-id datalist. justImported filters the list to what just landed.
   // openEditorOnLoad: Add model's options ({ where, engine }) from a picker on another page, opened once the catalog is here.
-  providers: null, signIn: null, copilotModels: [], justImported: null, openEditorOnLoad: null,
+  // returnAfterAdd: { hash, onAdded } of a picker's Add model on another page (addModelOn, through openAddModelDialog's
+  // `back`); the dialog's close hands it to a save, or goes back there on a cancel.
+  providers: null, signIn: null, copilotModels: [], justImported: null, openEditorOnLoad: null, returnAfterAdd: null,
   // The model dialog while it is open (one modal, one screen at a time), else null:
   // { screen: 'step1'|'list'|'form'|'share', add: { where, provider, engine }, list: { provider, baseUrl, apiKey, ticked: Set,
   //   filter, payload: { endpoint, data, baseUrl, apiKey } | null } (provider: whose list it is; baseUrl/apiKey: what the
@@ -20825,7 +20836,7 @@ const modelDialogBusy = () => !!mvState.dlg?.busy || !!el.modelEditorModal?.quer
 // and so does a form left by Back with changes). Cancel and Close close at once — never ask; a successful Save (or an
 // export) closes it too. One guard, installed once; each open hands it that open's rules (modelGuardOptions).
 const modelEditorGuard = el.modelEditorModal ? guardModal(el.modelEditorModal, {
-  kind: 'form', close: () => closeModelEditorDialog(), discardMessage: 'This model has unsaved changes.',
+  kind: 'form', close: () => leaveModelDialog(), discardMessage: 'This model has unsaved changes.',
 }) : null;
 
 /** This open's guard rules: `busy` keeps the default check (a withButton Save) beside an import in flight, and the dirty rule
@@ -20919,8 +20930,12 @@ function openModelEditorDialog() {
   showModelForm(editor, { mode: mvState.editing ? 'edit' : pre ? 'copy' : 'add' });
 }
 
+/** Closes the model dialog. Returns where a picker's Add model came from (addModelOn's { hash, onAdded }, once: a later
+ *  close has none), for a save to go back to; a close that saves nothing drops it. */
 function closeModelEditorDialog() {
-  if (!el.modelEditorModal || el.modelEditorModal.classList.contains('hidden')) return;
+  if (!el.modelEditorModal || el.modelEditorModal.classList.contains('hidden')) return null;
+  const back = mvState.returnAfterAdd;
+  mvState.returnAfterAdd = null;
   el.modelEditorModal.classList.add('hidden');
   el.modelEditorHost?.replaceChildren();
   mvState.editing = null; mvState.prefill = null;
@@ -20928,6 +20943,7 @@ function closeModelEditorDialog() {
   mvState.dlg = null;
   modelDlgSeq += 1;
   try { mvEditor.lastFocus?.focus(); } catch { /* the opener may be gone */ }
+  return back;
 }
 
 // "Hide built-in models" per harness (#422; models-menu P4), saved on change: Claude Code's is the `hideBuiltinModels`
@@ -21921,14 +21937,16 @@ const addEngineLocks = () => MODEL_ENGINE_NAMES.filter((name) => engineLock(name
  * (`engines: null`), then again when this open's one GET /api/engines answers (the app's readyEngines cache keeps only
  * the ready names; the tiles want each harness's reason too).
  */
-function openAddModelDialog({ step = 1, where = 'signin', provider = 'copilot', engine = 'claude', baseUrl = '' } = {}) {
+function openAddModelDialog({ step = 1, where = 'signin', provider = 'copilot', engine = 'claude', baseUrl = '', back = null } = {}) {
   if (!el.modelEditorModal || !el.modelEditorHost) return;
+  mvState.returnAfterAdd = back;   // addModelOn's page to go back to; every other open stays in Models
   mvState.editing = null;
   mvState.prefill = null;
   // An engine's own list (OpenCode) opens straight at step 2 keeping its sign-in; the provider-based lists stand on
   // the provider card, whose select names them.
   const w = step === 2 && engine !== 'opencode' ? 'provider' : where;
   const dlg = beginModelDialog({ where: w, provider, engine: engine || 'claude' }, { baseUrl });
+  dlg.entry = step === 2 ? 'list' : 'step1';   // the screen it opened at: Back there leaves (modelDialogBack)
   void loadAddEngines(dlg);
   if (step === 2) showAddList();
   else showAddStep1();
@@ -22154,6 +22172,7 @@ function mountAddSheet(card, { endpoint, source, data }) {
   paintAddTicks(card);
   const rows = sheet.querySelectorAll('.mvi-cb:not([disabled])').length;
   if (endpoint && Array.isArray(data.models) && !data.models.length) setAddListMsg(card, 'This endpoint lists no models.', 'err');
+  else if (!rows && sheet.querySelector('.mvi-cb') && !sheet.querySelector('.mvi-cb:not([data-in-catalog])')) setAddListMsg(card, 'Every model here is already in the catalogue.', '');
   else setAddListMsg(card, rows ? '' : 'Nothing here can be imported.', rows ? '' : 'err');
 }
 
@@ -22249,6 +22268,8 @@ function addManualForm() {
 function modelDialogBack() {
   const dlg = mvState.dlg;
   if (!dlg) return;
+  // Opened by a picker on another page at this screen (the chat's OpenCode list): Back goes back to that page.
+  if (mvState.returnAfterAdd && dlg.entry && dlg.screen === dlg.entry) { leaveModelDialog(); return; }
   if (dlg.screen === 'form') {
     dlg.formDirty = dlg.formDirty || !!modelEditorGuard?.changed();
     if (dlg.from === 'list') showAddList();
@@ -22257,6 +22278,13 @@ function modelDialogBack() {
     keepAddList(addListCard());
     showAddStep1();
   }
+}
+
+/** The dialog left without adding (Cancel, Close, Escape, Back on the screen it opened at): a picker's Add model on
+ *  another page (the chat) goes back there, picking nothing; one opened in Models stays. */
+function leaveModelDialog() {
+  const back = closeModelEditorDialog();
+  if (back) location.hash = back.hash;
 }
 
 /** The blocked box's button: a provider that cannot list is fixed where it is fixed, with the dialog closed — Copilot
@@ -22330,7 +22358,15 @@ async function importAddModelsFlow() {
     // A local server's rows can be skipped for a reason worth reading (an embedding model, no tools).
     const why = endpoint && Array.isArray(data.skipped) ? data.skipped.filter((s) => s && s.why).map((s) => `${s.id}: ${s.why}`) : [];
     dlg.busy = false;
-    if (live) closeModelEditorDialog();
+    const back = live ? closeModelEditorDialog() : null;
+    const summary = `Imported from ${endpoint ? (data.serverLabel || 'the endpoint') : opencode ? 'OpenCode' : 'Copilot'}: ${parts.join(', ') || 'nothing changed'}.${why.length ? ` ${why.join('; ')}` : ''}`;
+    // Opened from a picker on another page (the chat): back there, where the picker now lists what was imported.
+    if (back) {
+      await refreshModelsEverywhere();
+      returnAfterAdd(back, [...(data.created || []), ...(data.updated || [])]);
+      notify({ tone: 'ok', title: summary });
+      return;
+    }
     showAllModels();
     // Land ON what was imported: the list filters to the new ids until the filter is cleared.
     const fresh = [...(data.created || []), ...(data.updated || [])];
@@ -22340,7 +22376,7 @@ async function importAddModelsFlow() {
     mvState.cat.fold = { ...mvState.cat.fold, [opencode ? 'opencode' : 'claude']: false };
     if (currentModelsTab() !== 'catalogue') showView('models');
     await refreshModelsEverywhere();
-    setModelsMsg(`Imported from ${endpoint ? (data.serverLabel || 'the endpoint') : opencode ? 'OpenCode' : 'Copilot'}: ${parts.join(', ') || 'nothing changed'}.${why.length ? ` ${why.join('; ')}` : ''}`, 'ok');
+    setModelsMsg(summary, 'ok');
   } catch (e) {
     if (mvState.dlg === dlg) setAddListMsg(card, e.message, 'err');
     else notify({ tone: 'err', title: 'Not imported', detail: e.message });
@@ -22477,8 +22513,14 @@ async function saveModelEditorFlow() {
     return;
   }
   // Saved work is no longer unsaved work: the dialog closes without asking.
-  if (live) closeModelEditorDialog();
+  const back = live ? closeModelEditorDialog() : null;
   await refreshModelsEverywhere();
+  // Opened from a picker on another page (the chat): back there, where the picker now lists the new model.
+  if (back && !editing) {
+    returnAfterAdd(back, [body.id]);
+    notify({ tone: 'ok', title: `Model added: ${body.id}.` });
+    return;
+  }
   // A new model shows where it landed (FRM-7): every narrowing cleared, its group unfolded, its side panel open. After
   // the reload: the panel is built from the loaded catalogue, which did not hold the id before.
   if (!editing) openModelFromAddress(body.id);
@@ -46167,7 +46209,8 @@ askPanel = createAskPanel({
   openEngineSetup: (engine) => { openEngineSetup(engine); },
   // The picker's "More harnesses": the Models view with Add model on that harness. OpenCode lists its own models, so
   // it opens at that list; every other sign-in opens at step 1 with the harness picked.
-  openAddModel: (engine) => { askSide?.uncover(); addModelOn(engine); },
+  // A model added there becomes the chat's pick on the way back.
+  openAddModel: (engine) => { askSide?.uncover(); addModelOn(engine, { onAdded: (ids) => askPanel?.pickAddedModel(ids, engine) }); },
   // The run card's model pickers read readiness (status words, broker locks) from the same cache as the resume menus.
   engineRows: readyEngineRows,
   loadMarkdown: loadAskMarkdown,

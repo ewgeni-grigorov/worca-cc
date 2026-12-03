@@ -156,6 +156,7 @@ export function createAskModels({
   async function askCatalog({ withSecrets = true } = {}) {
     const all = await listModels('');
     const models = [];
+    const unavailable = [];
     const noEffort = effortless();
     let missing = null; // lazily built on the first plugin entry
     for (const m of all) {
@@ -173,8 +174,17 @@ export function createAskModels({
       // runs on. An endpoint model Codex reaches too is offered in both groups.
       // A model its engine's chat descriptor rules out (a provider that is itself an agent CLI, OpenCode Zen's free
       // models) is not offered on that engine.
-      const offered = (e) => e === 'claude' || available(e) && !brokerEngineRefusal(e) && !chatDescriptor(e).modelProblem(m.id);
-      const harnesses = harnessesOf(m).filter((e) => ASK_ENGINES.includes(e) && offered(e));
+      const runnable = (e) => e === 'claude' || available(e) && !brokerEngineRefusal(e);
+      const problem = (e) => (e === 'claude' ? null : chatDescriptor(e).modelProblem(m.id));
+      const chatHarnesses = harnessesOf(m).filter((e) => ASK_ENGINES.includes(e) && runnable(e));
+      // Ruled out by the descriptor alone: the picker shows it greyed out with the reason (never a row a chat takes).
+      if (m.hidden !== true) {
+        for (const e of chatHarnesses) {
+          const why = problem(e);
+          if (why) unavailable.push({ id: m.id, label: typeof m.label === 'string' && m.label ? m.label : m.id, engine: e, reason: why, short: chatDescriptor(e).modelProblemShort(m.id) || why });
+        }
+      }
+      const harnesses = chatHarnesses.filter((e) => !problem(e));
       if (!harnesses.length) continue;
       const engine = harnesses.includes(m.engine || 'claude') ? (m.engine || 'claude') : harnesses[0];
       const custom = m.custom === 'global' || m.custom === 'plugin' ? m.custom : false;
@@ -248,7 +258,8 @@ export function createAskModels({
     const askEngine = usable(want) ? want : ASK_ENGINES.find(usable) || (byEngine[want] ? want : 'claude');
     return { models, efforts: [...EFFORTS], default: byEngine[askEngine], defaults: byEngine, askEngine,
       ...(Object.keys(refusals).length ? { refusals } : {}),
-      ...(Object.keys(notReady).length ? { notReady, setupDocs } : {}) };
+      ...(Object.keys(notReady).length ? { notReady, setupDocs } : {}),
+      ...(unavailable.length ? { unavailable } : {}) };
   }
 
   /**
