@@ -1,8 +1,7 @@
 // test/metrics-read.test.mjs
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, mkdirSync, writeFileSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { makeOrigin, cloneAs, useGitSandbox } from './helpers/metrics-git.mjs';   // `git` is unused here
@@ -15,9 +14,10 @@ import { readScope, readRecordsFromDir, fetchDecision, noteFetch, parseScopePara
 import { writeTeamMetricsPrefs } from '../src/core/config.mjs';
 import { projectKey } from '../src/core/store.mjs';
 import { makeRecord } from './fixtures/team-metrics/records.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const skip = process.platform === 'win32';
-const root = mkdtempSync(join(tmpdir(), 'worca-metrics-read-'));
+const root = tmpDir('worca-metrics-read-');
 useTempHome(after);
 
 // This suite drives REAL git (clone, commit, push, fetch, reset --hard, worktree add) through
@@ -38,7 +38,7 @@ test('malformed lines and unknown v are counted and skipped', async () => {
 test('fetchDecision: implicit ≤ 1/60 s, refresh forces once per 60 s', () => {
   readTesting.reset();
   assert.equal(parseScopeParam('project:nope'), null);
-  assert.deepEqual(parseScopeParam('workspace:wks-iot-sp-0123abcd'), { kind: 'workspace', id: 'wks-iot-sp-0123abcd' });
+  assert.deepEqual(parseScopeParam('workspace:wks-iot-0123abcd'), { kind: 'workspace', id: 'wks-iot-0123abcd' });
   assert.equal(fetchDecision('s', { now: 0 }).fetch, true);
   // Offline: a forced fetch at t=0 failed. A second Refresh within 60 s is limited AND fetches nothing
   // (the failed-fetch TTL applies to throttled refreshes too).
@@ -64,11 +64,11 @@ test('workspace scope groups by name across two homes (split choice tolerated)',
   const drBare = makeOrigin(root, 'device-registry'); const dr = cloneAs(root, 'm', drBare, 'device-registry');
   await addProject({ name: 'gateway', path: gw }); await addProject({ name: 'device-registry', path: dr });
   await enableTeamMetrics(gw, { mode: 'here' }); await enableTeamMetrics(dr, { mode: 'here' });
-  const ws = await createWorkspace({ name: 'IoT SP Platform', projectPaths: [gw, dr] });
+  const ws = await createWorkspace({ name: 'IoT Platform', projectPaths: [gw, dr] });
   await updateWorkspace(ws.id, { metricsProject: gw });
   // Teammate 1 recorded into gateway, teammate 2 chose device-registry as home; one is another workspace's run.
-  await writeOutbox('gateway', makeRecord({ id: 'w1', kind: 'workspace', workspace: 'IoT SP Platform', touched: ['gateway'] }));
-  await writeOutbox('device-registry', makeRecord({ id: 'w2', kind: 'workspace', workspace: 'iot sp platform', touched: ['device-registry'] }));
+  await writeOutbox('gateway', makeRecord({ id: 'w1', kind: 'workspace', workspace: 'IoT Platform', touched: ['gateway'] }));
+  await writeOutbox('device-registry', makeRecord({ id: 'w2', kind: 'workspace', workspace: 'iot platform', touched: ['device-registry'] }));
   await writeOutbox('device-registry', makeRecord({ id: 'w3', kind: 'workspace', workspace: 'Other WS' }));
   await writeOutbox('gateway', makeRecord({ id: 'p1', kind: 'project', project: 'gateway' }));
   await flushSlug('gateway'); await flushSlug('device-registry');

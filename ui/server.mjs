@@ -19,7 +19,7 @@ import { pipeline } from 'node:stream';
 import process from 'node:process';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomUUID, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { runsOn } from '../src/shared/connections.mjs';
 
 import { preflightNode } from '../src/core/preflight-node.mjs';
@@ -131,7 +131,7 @@ import { effectiveNightConfig, nightLayers } from '../src/core/night/effective.m
 import { readNightDecisions, nightAnsweredSince } from '../src/core/night/store.mjs';
 import { createAwayHoursWatch } from '../src/core/night/hours-watch.mjs';
 import { resolveDefragModel, defragDefaultModel, defragWorkflowView, checkStartPair } from '../src/core/memory-defrag-model.mjs';
-import { modelForJob, requireJobModel, resolveJobModel, jobScanModels } from '../src/core/model-roles.mjs';
+import { modelForJob, requireJobModel, resolveJobModel, jobScanModels, roleAuthState } from '../src/core/model-roles.mjs';
 import { parseRunOverlay, checkRunOverlay, overlayWorkflowRefusal, OVERLAY_ERRORS } from '../src/core/run-overlay.mjs';
 import { listPresets, readPreset, createPreset, updatePreset, duplicatePreset, deletePreset, readRunSetup, createPresetFromRun } from '../src/core/run-presets-store.mjs';
 import { presetRefusals, completeSnapshot } from '../src/core/run-presets-check.mjs';
@@ -273,7 +273,7 @@ import { checkRunBase, settleResolutions, updateRunBranch, pickBaseMember, baseM
 import { createAskToolServer } from '../src/core/ask/mcp-stdio.mjs';
 import { webMcpEnv as askWebMcpEnv } from '../src/core/ask/spawn.mjs';
 import { sealBrokerSecret, brokerEnabled, brokerEngineRefusal, brokerInfo, personSlots, brokerUsageSummary, foldUsageByPerson } from '../src/core/broker-client.mjs';
-import { asPersonMode } from '../src/core/github-credentials.mjs';
+import { asPersonMode, readGithubCredentials } from '../src/core/github-credentials.mjs';
 import {
   startPlatformHeartbeat, buildHeartbeatBody, dbPipelineCounts, todayCounts, nextScheduledAt, dbWritable, diskNearlyFull,
   HEARTBEAT_INTERVAL_MS,
@@ -281,7 +281,9 @@ import {
 import { freeDailyStatus } from '../src/core/openrouter-free.mjs';
 import { checkBrokerAtBoot } from '../src/core/broker-boot.mjs';
 import { secretFileRefusals } from '../src/core/secret-files.mjs';
-import { sealGithubAppKey } from '../src/core/github-app.mjs';
+import { sealGithubAppKey, loadAppConfig, appBotLogin } from '../src/core/github-app.mjs';
+import { newestItems } from '../src/core/automation-github.mjs';
+import { createOwnIdentityResolver } from '../src/core/automation-identity.mjs';
 import { modelSlot, missingCredentials, describeMissing, workflowNeedsModel } from '../src/core/broker-routing.mjs';
 import { syncPluginSlots } from '../src/core/plugin-broker-slots.mjs';
 import { planClone, cloneProject, CloneError } from '../src/core/clone-project.mjs';
@@ -423,7 +425,7 @@ import { getReadiness, reevaluateReadiness, reevaluateAllReadiness, evaluateAdde
 import { mapWithCap, fanoutCap } from '../src/core/fanout.mjs';
 import { runSyncOpts, syncPrecheck } from '../src/core/sync-before-run.mjs';   // Sync before run: per-member options and the start's precheck
 import { hasGh, pushBranch, createPr, createIssue, prMergeable, listRemotes, listRemoteBranches, prBaseBranch, sameRepo, readPrBody, editPrBody, branchPushedTo, branchTips, tipsRelation,
-  prProviderFor, prHostsAvailable, anyPrHost, issueClosingLine, parseGithubIssueUrl,
+  prProviderFor, prHostsAvailable, anyPrHost, issueClosingLine, parseGithubIssueUrl, FORK_REFUSALS,
   prWatchSnapshot, prChecks, prWatchJobLog, prWatchRerun, prWatchReply, prWatchComment, commitSubjects, checkConflictMerge,
   markPrReady, closePr, uncommittedPatch, ghItemSummaries, ghApi, branchExists, commitsAhead } from '../src/core/git-info.mjs';
 import { prNumberFromUrl, watchablePrUrl, forgeOfPrUrl, FORGE_LABEL, REST_PR_FORGES } from '../src/core/forge.mjs';
@@ -434,12 +436,11 @@ import {
   updateRule as updateAutomationRule, deleteRule as deleteAutomationRule, validateRule as validateAutomationRule, listEvents as listAutomationEvents,
   autoHandleState, setAutoHandle, AUTO_HANDLE, verifyGithubSignature, recordDelivery, normalizeFilter as normalizeAutomationFilter,
   normalizeLimits as normalizeAutomationLimits, forgeOfRepo, DEFAULT_LIMITS as AUTOMATION_DEFAULT_LIMITS, TRIAGE_SYSTEM, triagePrompt, parseTriage, mockTriage,
-  DEFAULT_WORKSPACE_LIMITS as AUTOMATION_WORKSPACE_LIMITS, workspaceOwnerKey, memberForEvent, limitsError as automationLimitsError,
+  DEFAULT_WORKSPACE_LIMITS as AUTOMATION_WORKSPACE_LIMITS, workspaceOwnerKey, memberForEvent, CONVERSATION_LIMITS, limitsError as automationLimitsError,
 } from '../src/core/automations.mjs';
 import { ensureAutomationTemplate, listAutomationTemplates, TEMPLATE_FOR_ACTION } from '../src/core/automation-templates.mjs';
 import { createAzureAutomationHost, azureWebhookItems } from '../src/core/automation-azure.mjs';
-import { forkRefusal, workItemIdFromSourceRef, prSummary, workItemSummaries } from '../src/core/pr/azure.mjs';
-import { forkRefusal as bitbucketForkRefusal } from '../src/core/pr/bitbucket.mjs';
+import { workItemIdFromSourceRef, prSummary, workItemSummaries } from '../src/core/pr/azure.mjs';
 import { checkRunPrBody, resolveRunPr } from '../src/core/pr-auto.mjs';
 import { createPrAutoFinisher, setPrAutoFinisher, prAutoFinisher } from '../src/core/pr-auto-finish.mjs';
 import { workspaceMembers as prStateMembers, memberPrTarget, relatedPrsBlock, withRelatedPrsBlock, openWorkspaceRunPrs, createPrWithDraftRetry } from '../src/core/workspace-prs.mjs';
@@ -480,8 +481,10 @@ import { roundsOf, roundOrigin, nextRound, setRoundOutcome } from '../src/core/s
 import { changesCard, applyChanges, applyRoute, landingFacts, landingFactsOfFeature, shapeToolCheck, threadWork, shapeThreadFacts, createRequirementChanges } from '../src/core/shape/changes.mjs';
 import { defaultShapeToolDeps } from '../src/core/ask/shape-tool-deps.mjs';
 import { routeCardVerb, changesCardVerb } from '../src/shared/shape/route.mjs';
-import { scanRunPrompt, scanRunTitle, createWorkspaceWithHomes, resolveScanModels } from '../src/core/workspace-scan-run.mjs';
+import { scanRunPrompt, scanRunTitle, createWorkspaceWithHomes, pickEngine } from '../src/core/workspace-scan-run.mjs';
+import { scanEngineFor, scanModelsForScan } from '../src/core/workspace-scan-engine.mjs';
 import { listWorkspacePipelines, readWorkspacePipeline, appendAuditById, listNetworkWaitRuns } from '../src/core/artifacts.mjs';
+import { streamHandle } from '../src/core/stream-handle.mjs';
 import { createNetworkWatch, NETWORK_ACTOR } from '../src/core/network-wait.mjs';
 import { probeReachable, hostOf } from '../src/core/upstream-probe.mjs';
 import { editRunTags, readRunTags, tagVocabulary } from '../src/core/run-tags-store.mjs';
@@ -4101,7 +4104,7 @@ async function fireResumeTicket(ticket, pipelineId) {
       by: scheduledBy || 'local',
       mock: isTruthy(process.env.WORCA_MOCK ?? process.env.ORCH_MOCK),
       ...(engine ? { engine } : {}),
-      ...(internal.autoLimitResume ? { autoLimitResume: true } : {}),
+      ...(internal.autoLimitResume ? { autoLimitResume: true } : {}), ...(saved.resumePoint?.runAuto === true ? { auto: true } : {}),   // --yes stays
     }); if (out?.held) return { ok: false, hold: true, error: `the run waits its turn (after run ${out.after})` };   // slice 7: kept for the next tick
     // The feed learns how the resumed run ends through the same recordOutcome hook a
     // schedule-started run uses (wireRun keys on entry.ticketId).
@@ -5213,7 +5216,7 @@ async function watchShipped(pairs, repoDir, actor) {
 
 // ── One ship flow (slice 2): a Run-after chain ships through Create PR ───────────────────────────────────────────
 const CHAIN_SHIPPING = new Set();   // chain ids with a ship in flight
-const NO_PR_HOST = 'No pull request host is available: install the GitHub CLI (gh), set WORCA_ADO_TOKEN for Azure DevOps, or WORCA_BB_TOKEN for Bitbucket';
+const NO_PR_HOST = 'No pull request host is available: install the GitHub CLI (gh), set WORCA_ADO_TOKEN for Azure DevOps, WORCA_BB_TOKEN for Bitbucket, or WORCA_BB_SERVER_HOSTS + WORCA_BB_SERVER_TOKEN for a Bitbucket Server';
 const livePr = (pid) => { const pr = readPrState(pid); return !!(pr && pr.url && pr.state !== 'CLOSED'); };
 /** After a chain or group ship, done or stopped part-way: Watch PR on each PR it made (when asked), then repaint. */
 function settleShipped(opened, watch, actor) {
@@ -5801,10 +5804,8 @@ async function sendRawFile(res, { rel, open, download = false, asPdf = false, no
     // an unforgeable token in the PATH (so relative subresource URLs inherit it),
     // not a header the caller chooses.
     if (res.req?.method === 'HEAD' || size === 0) return res.end();
-    const stream = fh.createReadStream({ start, end, autoClose: true });
     streaming = true;
-    stream.on('error', () => res.destroy());
-    stream.pipe(res);
+    streamHandle(fh, res, { start, end });
   } finally {
     if (!streaming) await fh.close().catch(() => {});
   }
@@ -5845,9 +5846,9 @@ async function sendOfficePdf(res, { name, open, notFound = 'file not found' }) {
     'Content-Disposition': `inline; filename="${safeFilename(`${base}.pdf`)}"`, 'Cache-Control': 'no-store',
   });
   if (res.req?.method === 'HEAD') return res.end();
+  // pipeline, not pipe: a client gone mid-PDF destroys the stream (and closes its fd) instead of leaving it paused.
   const stream = fs.createReadStream(pdf.path);
-  stream.on('error', () => res.destroy());
-  stream.pipe(res);
+  try { pipeline(stream, res, () => {}); } catch { stream.destroy(); }
 }
 
 /** The run dir behind a LIVE id: the pipeline id (what /api/runs/:id/artifact
@@ -6417,14 +6418,20 @@ const kickPrWatch = () => { void prWatcher.runner.kick(); };
 const automationsOn = () => flagEnabled('gitAutomations');
 const webhookSecret = () => String(process.env.WORCA_GH_WEBHOOK_SECRET || '').trim();
 const adoWebhookSecret = () => String(process.env.WORCA_ADO_WEBHOOK_SECRET || '').trim();
-let ownLoginsCache = { at: 0, logins: [] };
-/** The account behind worca's GitHub credential, cached for an hour (an App token has no /user: none). */
-async function automationOwnLogins() {
-  if (Date.now() - ownLoginsCache.at < 3_600_000) return ownLoginsCache.logins;
-  const r = await ghApi({ path: 'user' });
-  ownLoginsCache = { at: Date.now(), logins: r.ok && r.json?.login ? [r.json.login] : [] };
-  return ownLoginsCache.logins;
-}
+// Worca's own identities on a GitHub repository (src/core/automation-identity.mjs): each role's token login, or the App's
+// `<slug>[bot]`; cached per repository, an hour when complete, five minutes when a lookup failed.
+// Only Worca's OWN credentials are asked (asPerson: false); with "push as me" on the set is never complete. The cache key
+// carries a fingerprint of the credentials, so a changed token or App resolves again.
+const automationOwnIdentity = createOwnIdentityResolver({
+  source: () => {
+    const c = readGithubCredentials(process.env);
+    const id = createHash('sha256').update([c.mode, c.read || '', c.write || '', process.env.WORCA_GH_APP_ID || '',
+      process.env.WORCA_GH_APP_INSTALLATION_ID || ''].join('|')).digest('hex').slice(0, 16);
+    return { mode: c.mode, asPerson: !!asPersonMode(process.env), id };
+  },
+  userLogin: async (role, repo) => { const r = await ghApi({ role, repo, path: 'user', asPerson: false }); return r.ok ? r.json?.login || null : null; },
+  appLogin: async () => { const cfg = loadAppConfig(process.env); return cfg ? appBotLogin(cfg) : null; },
+});
 /** The project's remote whose repository is `repo` (the remote a PR head is fetched from), else origin. */
 async function automationRemote(projectDir, repo) {
   const rl = await listRemotes(projectDir);
@@ -6513,6 +6520,8 @@ const automationHost = {
     const r = await ghApi({ repo, path: `repos/${repo}/issues/comments?${q}` });
     return r.ok ? { ok: true, items: Array.isArray(r.json) ? r.json : [] } : r;
   },
+  // One issue's newest comments (the last page when there are several), for a rule that re-runs on comments.
+  issueComments: ({ repo, number }) => newestItems(ghApi, { repo, path: `repos/${repo}/issues/${Number(number)}/comments`, want: CONVERSATION_LIMITS.comments }),
   comment: ({ repo, number, body }) => ghApi({ role: 'write', repo, method: 'POST', path: `repos/${repo}/issues/${Number(number)}/comments`, body: { body } }),
   // One review, event COMMENT: Worca never approves or requests changes.
   review: ({ repo, number, commitId, review }) => ghApi({ role: 'write', repo, method: 'POST', path: `repos/${repo}/pulls/${Number(number)}/reviews`,
@@ -6528,7 +6537,7 @@ const automationHost = {
     if (headSha && r.sha && r.sha !== headSha) return { ok: false, error: 'the pull request moved while Worca fetched it' };
     return { ok: true, ref: r.ref, remote };
   },
-  ownLogins: () => automationOwnLogins(),
+  ownLogins: (repo) => automationOwnIdentity(repo),
   addLabels: ({ repo, number, labels }) => ghApi({ role: 'write', repo, method: 'POST', path: `repos/${repo}/issues/${Number(number)}/labels`, body: { labels } }),
   // When `label` was last added: the issue's label events, oldest first, so the newest are on the last page.
   labeledAt: async ({ repo, number, label }) => {
@@ -7137,9 +7146,9 @@ async function pickPrRemotes(body, repoDir) {
   return { remotes, pushRemote, baseRemote, pushR: byName.get(pushRemote) || null, baseR: byName.get(baseRemote) || null };
 }
 
-// Azure DevOps and Bitbucket (for now) cannot open a PR between forks: the refusal text when the branch would be
-// pushed to another repo than such a base remote, else null. Checked BEFORE anything is pushed.
-const FORK_REFUSALS = { azure: forkRefusal, bitbucket: bitbucketForkRefusal };
+// Azure DevOps, Bitbucket and a self-hosted Bitbucket Server (for now) cannot open a PR between forks: git-info's
+// FORK_REFUSALS is the refusal text when the branch would be pushed to another repo than such a base remote
+// (checked BEFORE anything is pushed).
 function forkPrRefusal(pushR, baseR) {
   const refuse = FORK_REFUSALS[prProviderFor(baseR).forge];
   return refuse && pushR && !sameRepo(pushR, baseR) ? refuse(baseR) : null;
@@ -7400,8 +7409,8 @@ async function startRunAs(req, body, extra = {}) {
     status(code) { this.statusCode = code; return this; },
     json(payload) { out = { status: this.statusCode, body: payload }; return this; },
   };
-  await startRunHandler(Object.assign(Object.create(req), { body }, extra), res);
-  return out;
+  await startRunHandler(Object.assign(Object.create(req), { body }, extra), res); const drop = extra._dropOnceCopied;   // copies of an origin run's files (run-inherit.mjs): gone once the new run has its own
+  if (typeof drop === 'function') { if (out.status === 200 && out.body?.runId) dropStagedOnceCopied(out.body.runId, drop); else void drop(); } return out;
 }
 
 /** Write each OPEN member PR's related-PRs block (POST /api/pr/crosslink, and a workspace automation's fix). */
@@ -7804,13 +7813,16 @@ async function supersedeRescans(id) {
 async function startAutoRescan(ws, { workflowId = WORKSPACE_SCAN_WORKFLOW_ID, seedPick = false } = {}) {
   const problems = scanMemberProblems(ws.projectPaths);
   if (problems.length) return { skipped: `read-only workspace scan: ${problems.join('; ')}` };
-  let models;
-  try { models = await scanModelsFor({}, ws.projectPaths, ws);
-    if (models && models.needsModel && seedPick && !ws.scanModels) await setWorkspaceScanPick(ws.id, models = await scanModelsFor({}, ws.projectPaths, null)); }
+  let models; let engine;
+  try { const picked = scanEngineFor({}, { workspace: ws, settingsPick: workspaceScanModels(), runEngineDefault: () => resolveRunEngine({ workspace: true }).engine });
+    if (picked.error) return { skipped: picked.error };
+    engine = picked.engine; models = await scanModelsFor({}, ws.projectPaths, ws, engine);
+    if (models && models.needsModel && seedPick && !ws.scanModels) {   // a needsModel seed is never stored: it asks below
+      const seed = await scanModelsFor({}, ws.projectPaths, null, engine); if (!seed.needsModel) await setWorkspaceScanPick(ws.id, seed); models = seed; } }
   catch (err) { return { skipped: err && err.message ? err.message : String(err) }; }
   if (models && models.needsModel) return { needsModel: true };   // legacy, or its model left the catalog: the page asks
   if (models && models.refusal) return { skipped: models.refusal.message };
-  if (!(models && modelHasBaseUrlRouting(models.scanModel))) {
+  if (engine === 'claude' && !(models && modelHasBaseUrlRouting(models.scanModel))) {
     const { state } = await probeClaudeAuth({ bin: configuredClaudeBin(), mock: isTruthy(process.env.WORCA_MOCK ?? process.env.ORCH_MOCK) });
     if (state === 'signed-out') return { skipped: CLAUDE_SIGNED_OUT_MESSAGE };
   }
@@ -7820,7 +7832,7 @@ async function startAutoRescan(ws, { workflowId = WORKSPACE_SCAN_WORKFLOW_ID, se
     status(code) { this.statusCode = code; return this; },
     json(payload) { out = { status: this.statusCode, body: payload }; this.headersSent = true; return this; },
   };
-  await scanRequest({ body: {} }, res, { id: ws.id, name: ws.name, projectPaths: ws.projectPaths, rescan: true, models, workflowId });
+  await scanRequest({ body: {} }, res, { id: ws.id, name: ws.name, projectPaths: ws.projectPaths, rescan: true, models, workflowId, engine, allowUnguardedEngine: ws.scanModels?.allowUnguardedEngine === true && pickEngine(ws.scanModels) === engine });
   const runId = out.body && out.body.runId;
   const entry = runId ? runs.get(runId) : null;
   if (!entry) return { skipped: (out.body && out.body.error) || `the re-scan could not start (HTTP ${out.status})` };
@@ -7946,17 +7958,6 @@ async function refuseSignedOutClaude(res, message = CLAUDE_SIGNED_OUT_MESSAGE) {
   return true;
 }
 
-/** Whether the workspace's OWN stored scan pick still holds against the primary member's catalog.
- *  Missing/empty catalog = "no info" (e.g. a failed catalog GET) condemns nothing, matching
- *  resolveScanModels' defaultScanModelsOrThrow. A pick whose scan model left the catalog (or no
- *  longer offers its effort) is UNUSABLE: it would fail at the endpoint, so the rescan must ask the
- *  user instead of silently degrading to Settings/default (the pick was deliberately chosen once). */
-function workspacePickUsable(pick, models, allowNullScan = false) {
-  if (!pick || typeof pick !== 'object') return false;
-  if (!Array.isArray(models) || !models.length) return true;
-  try { assertWorkspaceScanInput(pick, models, { allowNullScan }); return true; } catch { return false; }
-}
-
 /** The scan's models (D18, D19): the request's pick, else the workspace's stored pick (source
  *  'workspace' — captured at creation, reused by auto re-scans), else Settings › Runs › Workspaces,
  *  else the defaults (only when a known catalog offers the default) — checked against the primary
@@ -7965,21 +7966,8 @@ function workspacePickUsable(pick, models, allowNullScan = false) {
  *  silently only when the Everyday tasks role covers it; else the marker { needsModel: true, models }
  *  asks the user (D20). An explicit body.models always wins (the prompted client sends one; API/CLI callers can
  *  still force a pick). */
-async function scanModelsFor(body, projectPaths, workspace = null) {
-  const models = await listModels(primaryMemberOf(projectPaths));
-  const saved = workspaceScanModels();   // the scan job (`workspaceScan`): Settings › Runs › Workspaces, the Everyday role, Worca's default
-  const pick = await modelForJob('workspaceScan', { engine: 'claude', scope: { workspace: true }, own: saved ? { model: saved.scanModel } : null });
-  if (pick.refusal && !(body && body.models) && !workspacePickUsable(workspace?.scanModels, models)) return { refusal: pick.refusal, models };
-  // Only a STORED role stands in for a pick-less workspace's scan pick (Settings or a Worca default never do: the page asks).
-  const rolePick = resolveJobModel('workspaceScan', { scope: { workspace: true }, own: null });
-  const roleScan = rolePick.source === 'role' || rolePick.source === 'cli-decides' ? jobScanModels(null, WORKSPACE_SCAN_DEFAULT_MODELS, rolePick) : null;
-  if (workspace && !(body && body.models) && !workspacePickUsable(workspace.scanModels, models) && !workspacePickUsable(roleScan, models, true)) return { needsModel: true, models };
-  return resolveScanModels({
-    explicit: body && body.models,
-    stored: jobScanModels(saved, WORKSPACE_SCAN_DEFAULT_MODELS, pick), storedSource: saved ? 'settings' : pick.source === 'worca-default' ? 'default' : 'role',
-    workspacePick: workspace && workspace.scanModels ? workspace.scanModels : null,
-    models,
-  });
+async function scanModelsFor(body, projectPaths, workspace = null, engine = 'claude') {
+  return scanModelsForScan({ body, projectPaths, workspace, engine }, { listModels, primaryMemberOf, workspaceScanModels, modelForJob, resolveJobModel, jobScanModels, defaults: WORKSPACE_SCAN_DEFAULT_MODELS, claudeAuth: roleAuthState() });
 }
 
 /** Start a scan through the ONE run handler (the defragRequest pattern). startRunHandler reads
@@ -7988,7 +7976,7 @@ async function scanModelsFor(body, projectPaths, workspace = null) {
  *  teardown deletes (D5). The live check and the reservation are the first two statements, with
  *  NO await between them: a second request for the same set, arriving while this one is still
  *  inside startRunHandler's awaits, finds the reservation and gets 409 (Review Focus 3). */
-async function scanRequest(req, res, { id, name, projectPaths, rescan, models, workflowId = WORKSPACE_SCAN_WORKFLOW_ID }) {
+async function scanRequest(req, res, { id, name, projectPaths, rescan, models, workflowId = WORKSPACE_SCAN_WORKFLOW_ID, engine = 'claude', allowUnguardedEngine = false }) {
   if (liveOverSet(id, projectPaths)) {
     return res.status(409).json({ error: rescan ? 'a live run exists for this workspace' : 'a scan of this project set is already running' });
   }
@@ -8004,6 +7992,8 @@ async function scanRequest(req, res, { id, name, projectPaths, rescan, models, w
       title: scanRunTitle(name, { partial }),
       workflowId,
       guardrailsId: 'normal',
+      engine,
+      ...(allowUnguardedEngine === true ? { allowUnguardedEngine: true } : {}),
       ...(mock ? { mock: true } : {}),
     };
     return await startRunHandler(req, res);

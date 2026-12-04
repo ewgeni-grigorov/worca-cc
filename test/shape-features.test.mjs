@@ -2,10 +2,9 @@
 // slice tickets, the feature view and its actions. Real DB through useTempHome, rows through seedPipelineRow.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { replanBrief, changelogWithFeature } from '../src/shared/shape/slices.mjs';
 import { shipChangelogSlices } from '../src/core/shape/ship.mjs';
@@ -34,11 +33,13 @@ import {
 // A namespace read, so a missing new export (the clash hold) fails only its own test, not the whole file.
 import * as FEATURES from '../src/core/shape/features.mjs';
 import { createPrLabel } from '../ui/public/ship-words.mjs';
+import { featureFilesDir } from '../src/core/run-inherit.mjs';
 import { runOrderLayout } from '../ui/public/shape/run-order-map.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-shape-features-');
 
-const root = mkdtempSync(join(tmpdir(), 'worca-shape-features-proj-'));
+const root = tmpDir('worca-shape-features-proj-');
 const PK = () => projectKey(root);
 after(() => rmSync(root, { recursive: true, force: true }));
 before(() => { getDb(); });
@@ -545,6 +546,29 @@ test('replanRest: cancels open tickets, queues a slicing-auto run from the last 
     workflowId: 'wf_shape', replaces: a.id });
   const old = getDb().prepare('SELECT status, replaced_by FROM shape_features WHERE id = ?').get(a.id);
   assert.deepEqual({ ...old }, { status: 'replanned', replaced_by: b.id });
+});
+
+// Findings 1 and 2 (PR 1788): the copies of run 1's files staged for a feature's later runs end with the feature.
+test("a feature's staged files go when it is canceled, retired or replaced, and stay while it lives", () => {
+  const stage = (fid) => { mkdirSync(featureFilesDir(fid), { recursive: true }); writeFileSync(join(featureFilesDir(fid), 'mockup.html'), 'm'); };
+  const staged = (fid) => { try { readFileSync(join(featureFilesDir(fid), 'mockup.html')); return true; } catch { return false; } };
+  const id = FEATURES.newFeatureId();
+  stage(id);
+  const a = mk(2, { id });
+  assert.equal(a.id, id, 'the id the orchestrator staged the files under');
+  assert.equal(staged(id), true);
+  FEATURES.cancelRest(id);
+  assert.equal(staged(id), false, 'canceled');
+  const b = mk(2);
+  stage(b.id);
+  FEATURES.retireFeaturesOf(b.pid);
+  assert.equal(staged(b.id), false, 'retired');
+  const c = mk(2);
+  stage(c.id);
+  const d = mk(2, { replaces: c.id });
+  stage(d.id);
+  assert.equal(staged(c.id), false, 'replaced by a re-plan');
+  assert.equal(staged(d.id), true, 'the new feature keeps its own');
 });
 
 test('replanRest after a stopped run: the log names it with the canceled ones, every run after the last done', () => {
@@ -2553,7 +2577,7 @@ test('next: a Split ask whose slices have no dependsOn falls back to the run cou
 
 /** A marked 2-run feature in a real repository whose clean Verifier check covers the head, with 2 marks open. */
 function readyWithTwoMarks() {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-shape-features-next-'));
+  const dir = tmpDir('worca-shape-features-next-');
   const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   git('init', '-q', '-b', 'main');
   git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'base');

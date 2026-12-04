@@ -4,8 +4,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkRows } from './helpers/rows.mjs';
-import { existsSync, readFileSync, statSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, statSync, rmSync } from 'node:fs';
 import { resolve as pathResolve, join } from 'node:path';
 import { projectKey } from '../src/core/store.mjs';
 import { addProject, displayPath } from '../src/core/projects.mjs';
@@ -20,6 +19,7 @@ import {
 } from '../src/core/ask/store.mjs';
 import { proposalFor } from './helpers/auto-proposal-fixture.mjs';
 import { scopeRefusalText } from '../src/core/ask/scope.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -2519,7 +2519,7 @@ test('P3: a noProject proposal in a pinned chat is validated without the pin and
 });
 
 test('P4: the default workspaceMemberKeys reads the real workspace registry (a member proposal lands, a non-member is rejected)', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'worca-askturn-wsm-'));
+  const dir = tmpDir('worca-askturn-wsm-');
   const WS = 'wks-real-0000abcd';
   getDb().prepare("INSERT INTO workspaces (id, name, description, created_at, updated_at) VALUES (?, 'Real', '', '2026-10-18T00:00:00Z', '2026-10-18T00:00:00Z')").run(WS);
   getDb().prepare('INSERT INTO workspace_projects (workspace_id, project_key, ordinal) VALUES (?, ?, 0)').run(WS, dir);
@@ -2545,16 +2545,16 @@ const scopeCall = (input, text, isError = false) => async (opts) => {
 };
 
 test('P4 propose_scope_switch RESULT: a child ok mints ONE proposed scope-switch card, re-checked with the turn scope and thread; a child refusal or a parent refusal adds nothing', async () => {
-  const CARD = { type: 'scope-switch', reason: 'r', summary: 'Havn Android', candidates: [{ projectKey: 'havn-android-0000aaaa', name: 'Havn Android', path: '/p/a', vcs: 'git' }] };
+  const CARD = { type: 'scope-switch', reason: 'r', summary: 'Shop Android', candidates: [{ projectKey: 'shop-android-0000aaaa', name: 'Shop Android', path: '/p/a', vcs: 'git' }] };
   await checkRows([
     { name: 'child ok + parent ok → one proposed card, persisted and framed', run: async () => {
       const s = seed(); let seen = null;
       const { turn, frames } = makeTurn(s, { pinnedScope: null }, {
         validateScopeSwitch: async (input, o) => { seen = { input, o }; return { ok: true, card: CARD }; },
-        runClaudeImpl: scopeCall({ candidates: ['havn-android-0000aaaa'], reason: 'r' }, '{"ok":true}'),
+        runClaudeImpl: scopeCall({ candidates: ['shop-android-0000aaaa'], reason: 'r' }, '{"ok":true}'),
       });
       await turn.run();
-      assert.deepEqual(seen, { input: { candidates: ['havn-android-0000aaaa'], reason: 'r' }, o: { scope: null, threadId: s.thread.id } });
+      assert.deepEqual(seen, { input: { candidates: ['shop-android-0000aaaa'], reason: 'r' }, o: { scope: null, threadId: s.thread.id } });
       const cards = getMessage(s.asst.id).blocks.filter((b) => b.kind === 'card');
       assert.equal(cards.length, 1);
       assert.deepEqual([cards[0].state, cards[0].card], ['proposed', CARD]);
@@ -2576,7 +2576,7 @@ test('P4 propose_scope_switch RESULT: a child ok mints ONE proposed scope-switch
       assert.ok(!(getMessage(s.asst.id).blocks || []).some((b) => b.kind === 'card' || b.kind === 'notice'));
     } },
     { name: 'the default parent check (no injected validator) reads the registry and carries the display path (S22/S45)', run: async () => {
-      const dir = mkdtempSync(join(tmpdir(), 'worca-ask-turn-scope-'));
+      const dir = tmpDir('worca-ask-turn-scope-');
       try {
         const p = (await addProject({ name: 'scopeturn', path: dir })).find((x) => x.name === 'scopeturn');
         const s = seed();
@@ -2587,7 +2587,7 @@ test('P4 propose_scope_switch RESULT: a child ok mints ONE proposed scope-switch
       } finally { rmSync(dir, { recursive: true, force: true }); }
     } },
     { name: 'the default parent check refuses what the child may not have seen: a turn that started with a scope (D6), and a project this chat already had a card about (U14)', run: async () => {
-      const dir = mkdtempSync(join(tmpdir(), 'worca-ask-turn-scope-'));
+      const dir = tmpDir('worca-ask-turn-scope-');
       try {
         const p = (await addProject({ name: 'scopeturn2', path: dir })).find((x) => x.name === 'scopeturn2');
         const scoped = seed();
@@ -2602,7 +2602,7 @@ test('P4 propose_scope_switch RESULT: a child ok mints ONE proposed scope-switch
     } },
     { name: 'two calls in one message about the same project mint ONE card (U14: this turn\'s own cards count too)', run: async () => {
       const s = seed();
-      const input = { candidates: ['havn-android-0000aaaa'], reason: 'r' };
+      const input = { candidates: ['shop-android-0000aaaa'], reason: 'r' };
       const { turn } = makeTurn(s, { pinnedScope: null }, {
         validateScopeSwitch: async () => ({ ok: true, card: CARD }),
         runClaudeImpl: async (opts) => {

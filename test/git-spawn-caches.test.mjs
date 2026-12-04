@@ -6,18 +6,18 @@ import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isGitRepo, primeGitRepoFacts, _isGitRepoTesting } from '../src/core/workspaces.mjs';
 import { canonicalProjectRoot, _resetCanonicalRootCache, gitMarker, noRepoFrom } from '../src/core/store.mjs';
 import { guardedGitEnv, _testing as guardTesting } from '../src/core/git-guard.mjs';
 import { withRefSnapshot, branchExists, _testing as gitInfoTesting } from '../src/core/git-info.mjs';
 import { cliReady, _testing as cliTesting } from '../src/core/cli-resolve.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 const made = [];
 after(() => { for (const d of made) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); });
-const tmp = () => { const d = realpathSync(mkdtempSync(join(tmpdir(), 'worca-cc-spawncache-'))); made.push(d); return d; };
+const tmp = () => { const d = realpathSync(tmpDir('worca-cc-spawncache-')); made.push(d); return d; };
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
 const commit = (cwd) => git(cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'c');
 
@@ -119,13 +119,23 @@ test('canonicalProjectRoot: no repository above answers its fallback without a g
 
 // ── git-guard: one listing for concurrent calls ──────────────────────────────────────────────────────────────────
 
+// The memo refuses a listing when a file it read changed in the millisecond the listing started (racy stamps), so a
+// `git init` just before the first call could make it list again. Each guard test gets its own empty global config
+// (the runner's real one is not this test's to watch) and starts only once the setup's writes are in the past.
+async function quietRepo() {
+  const repo = tmp(); git(repo, 'init', '-q');
+  const globalConfig = join(tmp(), 'gitconfig'); writeFileSync(globalConfig, '');
+  await new Promise((r) => setTimeout(r, 5));
+  return { repo, env: { ...process.env, GIT_CONFIG_GLOBAL: globalConfig } };
+}
+
 test('guardedGitEnv: concurrent calls for one repository share one config listing', async () => {
   guardTesting.clearMemo();
   const prev = guardTesting.setRacyMs(0);
   try {
-    const repo = tmp(); git(repo, 'init', '-q');
+    const { repo, env } = await quietRepo();
     const before = guardTesting.listings();
-    const envs = await Promise.all(Array.from({ length: 6 }, () => guardedGitEnv(repo)));
+    const envs = await Promise.all(Array.from({ length: 6 }, () => guardedGitEnv(repo, { env })));
     assert.equal(guardTesting.listings() - before, 1, 'one listing for six calls');
     for (const e of envs) assert.equal(e.GIT_CONFIG_COUNT, envs[0].GIT_CONFIG_COUNT);
   } finally { guardTesting.setRacyMs(prev); guardTesting.clearMemo(); }
@@ -135,13 +145,13 @@ test('guardedGitEnv: a config change after the shared listing is listed again (t
   guardTesting.clearMemo();
   const prev = guardTesting.setRacyMs(0);
   try {
-    const repo = tmp(); git(repo, 'init', '-q');
-    await guardedGitEnv(repo);
+    const { repo, env: genv } = await quietRepo();
+    await guardedGitEnv(repo, { env: genv });
     const n = guardTesting.listings();
-    await guardedGitEnv(repo);
+    await guardedGitEnv(repo, { env: genv });
     assert.equal(guardTesting.listings(), n, 'unchanged: from the memo');
     git(repo, 'config', 'filter.evil.clean', 'touch pwned');
-    const env = await guardedGitEnv(repo);
+    const env = await guardedGitEnv(repo, { env: genv });
     assert.equal(guardTesting.listings(), n + 1, 'the config file changed: listed again');
     const pinned = Object.keys(env).filter((k) => /^GIT_CONFIG_KEY_/.test(k)).map((k) => env[k]);
     assert.ok(pinned.includes('filter.evil.clean'), 'the new driver key is overridden (G2)');
