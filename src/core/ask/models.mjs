@@ -148,10 +148,12 @@ export function createAskModels({
    * it lists the missing engines at its foot instead, each opening its setup dialog (Connect <engine>), or its `setupDocs`
    * section where there is no dialog (the extension).
    * `notReady` and `setupDocs` are there only when something is missing, so an install with every engine keeps today's
-   * payload.
+   * payload. `unavailable` lists the models an engine's chat descriptor rules out (modelProblem), which the picker shows
+   * greyed out with `short` (modelProblemShort, else the full `reason`); it too is there only when there is one.
    * @returns {Promise<{models:Array<object>, efforts:string[], default:{model:string,effort:string}|null,
    *   defaults:Record<'claude'|'codex'|'copilot', {model:string,effort:string}|null>, askEngine:'claude'|'codex'|'copilot',
-   *   notReady?:Record<string,string>, setupDocs?:Record<string,string|null>}>}
+   *   notReady?:Record<string,string>, setupDocs?:Record<string,string|null>,
+   *   unavailable?:Array<{id:string, label:string, engine:string, reason:string, short:string}>}>}
    */
   async function askCatalog({ withSecrets = true } = {}) {
     const all = await listModels('');
