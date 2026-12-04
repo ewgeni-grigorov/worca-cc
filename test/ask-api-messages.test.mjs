@@ -2,9 +2,8 @@
 // attachments, the R-F route-level MOCK_ASK regression, mid-turn replay.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import http from 'node:http';
 import { WebSocket } from 'ws';
@@ -12,6 +11,7 @@ import { WebSocket } from 'ws';
 import { useTempHome } from './helpers/temp-home.mjs';
 import { holdMockTurn, isAssistant, isTextDelta } from './helpers/ask-hold.mjs';
 import { INTENT_LEADS } from '../src/shared/intent-leads.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
 
@@ -20,7 +20,7 @@ const JSONH = { 'Content-Type': 'application/json' };
 const MODEL = { model: 'claude-opus-5-5', effort: 'high' };
 
 before(async () => {
-  homeDir = await mkdtemp(join(tmpdir(), 'worca-cc-askmsg-'));
+  homeDir = tmpDir('worca-cc-askmsg-');
   prevHome = process.env.WORCA_HOME;
   process.env.WORCA_HOME = homeDir;
   // settings.json lives under HOME, not WORCA_HOME: the budget tests' cost-limit
@@ -744,7 +744,7 @@ test('supersedes with a new scope: 409 supersede-refused before the switch (scop
   const t = await newThread();
   const frag = await sendSettled(t.id, { text: 'Do you know how' });
   const before = await snapshot(t.id);
-  const r = await post(`/api/ask/threads/${t.id}/messages`, { text: 'Do you know how to bake bread?', ...MODEL, context: { view: 'chat', pinned: true, workspaceId: 'wks-havn-0000abcd' }, supersedes: frag.userMessageId });
+  const r = await post(`/api/ask/threads/${t.id}/messages`, { text: 'Do you know how to bake bread?', ...MODEL, context: { view: 'chat', pinned: true, workspaceId: 'wks-shop-0000abcd' }, supersedes: frag.userMessageId });
   assert.equal(r.status, 409);
   const body = await r.json();
   assert.equal(body.code, 'supersede-refused');

@@ -378,9 +378,14 @@ them: you only set a model elsewhere to override a role.
 
 | Role | Setting key | What it covers |
 |---|---|---|
-| Deep thinking | `deep` | Plans and reviews: the Plan, Plan review, Refine plan, Review implementation, Deck review and Bug Root Cause steps, Away mode's decider (`nightMode.deciderModel`) and the Design page's lead (`designLead`) |
-| Everyday tasks | `everyday` | Every other step, Chat (`askModels`), Agent generation (`agentGenModel`), the Requirements interview (`requirementsInterview`), Claude's Auto classifier (`autoWorkflowModel`), the Workspace scan (`workspaceScan`, the scan agent; it surveys every member and writes the cross-project synthesis) and Design builders (`designBuilder`) |
-| Quick jobs | `quick` | Titles (`titleModel`), Run naming (`namingModel`), Command summaries (`commandSummaryModel`), PR description (`prDescriptionModel`), Memory defragment (`memoryDefrag`, including its step) and every other `utilityModels.<engine>.*` job, Codex's Auto classifier included (not `secondOpinion`, which has no role) |
+| Deep thinking | `deep` | Plans and reviews: the Plan, Plan review, Refine plan, Review implementation, Deck review and Bug Root Cause steps, Away mode's decider (`nightMode.deciderModel`), the Design page's lead (`designLead`) and the Workflow-test judge (an example with no checking model of its own) |
+| Everyday tasks | `everyday` | Every other step, Chat (`askModels`; an empty one starts on Everyday's Worca default), Pinpoint (Chat's model, at its own effort), Agent generation (`agentGenModel`), the Requirements interview (`requirementsInterview`), Claude's Auto classifier (`autoWorkflowModel`), the Workspace scan (`workspaceScan`, the scan agent; it surveys every member and writes the cross-project synthesis) and Design builders (`designBuilder`) |
+| Quick jobs | `quick` | Chat's next-message suggestions, Titles (`titleModel`), PR comment triage, PR description (`prDescriptionModel`), Run overview, Memory defragment (`memoryDefrag`, including its step), Run naming (`namingModel`), Automation triage, Command summaries (`commandSummaryModel`), Refiner (`guideModel`) and every other `utilityModels.<engine>.*` job, Codex's Auto classifier included (not `secondOpinion`, which has no role) |
+
+Each role tile on Models › Jobs lists these jobs as its **Covers:** line, from the same table the jobs resolve with
+(`src/shared/model-jobs.mjs`). An empty role runs Worca's default for it on Claude Code and Codex; when that cannot run
+(Claude Code signed out), the job is refused with "Set the <role> role in Models › Jobs …", unless the role is "Let
+<tool> decide". Cursor, Gemini, Goose, OpenCode and Qwen runs' helper jobs run on Claude Code and follow Claude's roles.
 
 Where a slot looks, in order:
 
@@ -394,7 +399,8 @@ Where a slot looks, in order:
 - **Helper jobs:** the job's own setting, then the role, then Worca's factory
   default where the job has one, then today's fallback (for titles: the run's
   model, then the built-in Haiku). Memory defragment and the workspace scan read
-  this way even as steps of their own run.
+  this way even as steps of their own run; the workspace scan reads it on the
+  engine the scan runs on.
 
 **Design** has a card of its own on Models › Jobs: **Design lead** and **Design builders**
 (`designModels.<engine>.lead|builder`, a `{ model, effort }` pair). An unset row falls back to its role, and a
@@ -444,7 +450,8 @@ A Worca default carries no effort and is never a premium model. It applies on
 Claude Code unless it is signed out (a Claude id cannot run then), and on Codex
 always. A paused run started before this change resumes on these defaults too.
 Helper jobs that already had a default of their own keep it: Titles, Memory
-defragment, Workspace scan and, on Claude Code, the Auto workflow classifier
+defragment, Workspace scan (on Claude Code; on another engine a scan falls to
+that engine's Worca default) and, on Claude Code, the Auto workflow classifier
 (Sonnet 5), Run naming, Command summaries and the Requirements interview.
 `GET /api/settings` returns them as `roleDefaults` (with `claudeAuth`), and
 `GET /api/run-defaults` returns `effectiveRoles` per engine and role
@@ -489,14 +496,23 @@ their factory default applies to role reviews only:
 | Models › Jobs › Steps › Requirements Review | role reviews of the requirements (Shaper with requirements first) | Sonnet 5.5 · medium |
 | Models › Jobs › Helper jobs › Second-opinion reviewer | the one role a role review names as its second opinion (Shaper's Product reviewer) | Opus 5.5 · medium |
 | Models › Jobs › Helper jobs › Memory defragment | the Memory defragment run | Sonnet 5 |
-| Models › Jobs › Helper jobs › Guide | the quick check of a Shaper prompt in the chat composer (`shaperSmallRuns`) | the cheapest ready Claude model |
-| Settings › Runs › Workspaces | the workspace scan | your Everyday tasks role (else Sonnet 5 · medium), project agents `sonnet` · medium |
+| Models › Jobs › Helper jobs › Refiner | the quick check of a Shaper prompt in the chat composer (`shaperSmallRuns`) | your Quick jobs role (else Haiku 5.5) |
+| Settings › Runs › Workspaces | the workspace scan | on Claude Code: your Everyday tasks role (else Sonnet 5 · medium), project agents `sonnet` · medium; on another engine: the engine's Workspace scan helper slot, then its Everyday tasks role, then its Worca default, else the scan asks for a model, and the project agents run on the scan model |
+
+**Which engine a workspace scan runs on.** The wizard, the pick-a-model window and Settings › Runs › Workspaces
+each have an **Engine** selector beside the scan models. It shows the engine the scan really uses: the pick's own
+engine, else your default run engine. A Claude pick you never touched stays engine-free, so it follows your default
+run engine when that changes; a pick you change, or one on another engine, is saved with its engine. Switching the
+engine drops a model the new engine does not run and lists only that engine's models (beta engines read "(beta)").
+Off Claude Code there is no project-agents row: the project agents run on the scan model. An engine that cannot hold
+every rule of the Normal guardrails asks first: tick the consent and the scan starts there, and a re-scan of the same
+pick reuses it.
 
 The factory default comes after your role: a node pick, a project pick, your
 step model and your role all win over it, so it only fills a slot nothing else
 names. On the Plan Review step it applies to role reviews only: a plain plan
 review step (Default, Auto) keeps your Deep thinking role. Memory defragment
-takes the Quick jobs role first, and the workspace scan the Everyday tasks role.
+takes the Quick jobs role first, and the workspace scan the Everyday tasks role (off Claude Code: the engine's Workspace scan helper slot, then its Everyday tasks role, then its Worca default, else the scan asks for a model).
 
 **Second-opinion reviewer** (`secondOpinionModel` on Claude, a `{ model, effort }`
 pair; `utilityModels.codex.secondOpinion` on Codex) is a helper job of its own.
@@ -522,7 +538,9 @@ factory default stays.
 or the run set needs the sign-in while Claude Code is signed out, the start is
 refused before anything runs, naming the setting and the model, for example
 ``Claude Code isn't signed in, and Models › Jobs › Steps › Plan Review names Opus 5.5, which needs it — pick a model routed through a provider on the Models page, or sign in (run `claude`, then /login)``.
-A workspace scan is refused the same way, naming the workspace scan model (Settings › Runs › Workspaces).
+A workspace scan on Claude Code is refused the same way, naming the workspace scan model (Settings › Runs › Workspaces).
+The sign-in refusal is Claude-only: a scan on another engine that is not ready is refused before the run starts, and
+one with no usable model answers "No scan model is set for <Engine> — choose one to scan."
 A paused run resumes on the models it started with, without a new warning or
 refusal.
 
@@ -557,8 +575,10 @@ opens Add model's Copilot list ([Import from Copilot](#import-from-copilot)), an
 *GHE.com tenant (data residency).* The fourth account type is for a GitHub
 Enterprise Cloud tenant at `<tenant>.ghe.com`. Choosing it reveals a **GHE.com host**
 field (`acme.ghe.com`; an `https://` prefix and a trailing `/` are accepted, any
-path, port or credentials are refused) and *Save host* stores the type and the host
-together. Then everything goes to the tenant, and nothing to github.com: sign-in on
+path, port or credentials are refused) and **Save** stores the type and the host
+together. **Sign in** saves an Account, GHE.com host or cap you have not saved yet,
+then starts the sign-in on that host; a save the server refuses starts no sign-in.
+Then everything goes to the tenant, and nothing to github.com: sign-in on
 `<tenant>.ghe.com` (the device code and the address to enter it at come from there),
 `/user`, the token exchange, the quota and the model list on `api.<tenant>.ghe.com`,
 and requests on the gateway the exchange names (`endpoints.api`) when it is GitHub's
@@ -686,7 +706,9 @@ OpenAI-compatible entry is flagged *cost not verified* until you pin a
 per-million-token price on it.
 
 Fable 5.2 (`claude-fable-5-2`, $8 / $40 per Mtok) and Fable 5.1 are premium-tier
-models. Worca never picks one by itself: the premium guard pauses a run before
+models, and so are Mythos 5.2 (`claude-mythos-5-2`) and Mythos 5.1
+(`claude-mythos-5-1`) at the same prices. Anthropic serves Mythos only to verified
+organizations: on any other account a run on it fails at its first turn. Worca never picks one by itself: the premium guard pauses a run before
 it would use one nobody chose ([When a role is empty](#when-a-role-is-empty)).
 When a usage limit is one model's own ("You've hit your Fable limit"), the
 pause records it (`limitScope: "model"`, `limitModel`), and **Switch model and
@@ -835,20 +857,17 @@ free model touching only the pipeline steps. Command summaries' redaction is bes
 switch in Settings › Chat turns the job off. A changed Command summaries model applies to new
 commands within a minute, while lines already written stay until a restart.
 
-*Guide* is the quick check of a Shaper prompt in the chat composer, listed under Helper jobs only
+*Refiner* is the quick check of a Shaper prompt from the chat composer, made after you press Send, listed under Helper jobs only
 while the shaperSmallRuns flag is on (`shaperSmallRuns`). It takes a model and an effort, on the
-Claude Code tile only (`guideModel`, user-level); unset, it runs on the cheapest ready Claude model
-at its lowest effort. Change it at Models › Jobs › Helper jobs › Guide: the composer's Guide switch
-names the model in its tooltip and follows a save without a reload. Guide is asked the prompt
+Claude Code tile only (`guideModel`, user-level); unset, it follows the Quick jobs role, else Worca's
+Quick default; when neither can run, Refiner makes no call. Change it at Models › Jobs › Helper jobs › Refiner: the composer's Refiner switch
+names the model in its tooltip and follows a save without a reload. Refiner is asked the prompt
 alone: no chat, no files, no role name and no tools, from an empty folder. It checks five things in
 the asker's wording, plain for Product, UX and Compliance and technical otherwise: who it is for,
 what they get, what starts it, its limits and how you know it worked. For each check it returns
 covered or one open question, plus a size of small, medium or large. A prompt over 8000 characters
-is not sent, and with the Guide switch off nothing is sent. Write it out asks the same model for one short line per
-open gap and nothing else; it never returns the prompt, so the written text is your prompt unchanged plus one
-"(suggested)" line per filled gap. The check's wording follows the role picked in the composer's role picker, the
-composer shows the size as "Large: several runs", "Medium: a few runs" or "Small: one run", and Add on a gap row puts
-your own answer in with no model call.
+is not sent, and with the Refiner switch off nothing is sent. The check's wording follows the role picked in the
+composer's role picker. The composer makes no Refiner call before you press Send. The setting is stored as `guideModel`, and its API fields and error codes keep the `guide` name.
 
 The *Requirements interview* helper (the Requirements page's product briefs, code looks and interview
 rounds) runs on Claude only and is set per user. Unlike Memory defragment, it takes an effort without a
@@ -1247,7 +1266,7 @@ worca can run pipelines on Cursor's headless CLI agent. Chat does not run on Cur
 
 **Cost.** Cursor reports no cost, so a Cursor run's cost shows as *cost unknown*, never $0.00. A pipeline cost limit cannot count Cursor's spend; the run log says so.
 
-**Helper jobs run on Claude.** On a Cursor run, titles, the run overview, the PR description, the Auto workflow classifier and Away mode's night decider run on Claude, as on a Claude run. They read text worca did not write, and Cursor's shell cannot be switched off. Their models are Claude Code's helper jobs on Models › Jobs. The memory defrag and a workspace scan run on Cursor itself. The memory defrag uses the model you name at start, else Cursor's Quick jobs role (Models › Jobs › Roles), else a Steps override for the memory defragmenter, else Cursor's default model. A workspace scan uses Cursor's default model unless you name one at start.
+**Helper jobs run on Claude.** On a Cursor run, titles, the run overview, the PR description, the Auto workflow classifier and Away mode's night decider run on Claude, as on a Claude run. They read text worca did not write, and Cursor's shell cannot be switched off. Their models are Claude Code's helper jobs on Models › Jobs. The memory defrag and a workspace scan run on Cursor itself. The memory defrag uses the model you name at start, else Cursor's Quick jobs role (Models › Jobs › Roles), else a Steps override for the memory defragmenter, else Cursor's default model. A workspace scan uses the model you pick, else Cursor's Workspace scan helper slot, then its Everyday tasks role, then its Worca default, else it asks for a model. Pick the engine with the Engine selector in the wizard, the pick-a-model window or Settings › Runs › Workspaces.
 
 **What Cursor holds, and what it does not.**
 
@@ -1265,7 +1284,7 @@ worca can run pipelines on Cursor's headless CLI agent. Chat does not run on Cur
 
 - **A harness's own sign-in** (your Claude Code, ChatGPT or Cursor subscription): the paused run offers to continue on each other harness that is ready (installed and signed in); the limit is the harness of the step that hit it, and continuing moves every remaining step to the new harness, steps set to another harness included. From the command line every other harness is listed; the resume refuses one that is not ready.
 - **A provider or a custom endpoint** (a gateway's quota, an API key's limit): the pause names the provider (*OpenAI-compatible limit — …*). No other harness is offered: it would reach the same provider.
-- **Either way**, *Switch model…* (the run page's banner and the Resume menu) picks a model on another connection, and every remaining step of the run runs on it. From the command line: `worca resume <id> --model <model id>`. It must be a catalog model the run's harness can run.
+- **Either way**, *Switch model…* (the run page's row that needs you and the Resume menu) picks a model on another connection, and every remaining step of the run runs on it. From the command line: `worca resume <id> --model <model id>`. It must be a catalog model the run's harness can run.
 
 **Chat on Cursor is not available.** A chat needs every shell and disk tool switched off, and no Cursor switch for that has been verified: `cursor-agent` could not be installed where worca's lockdowns were checked, and it has no setting worca knows that points it at a test model endpoint, which the [self-test](#gemini-cli-and-qwen-code) every locked-down chat engine passes needs. Cursor models are not offered in Chat. What is left to verify is in `plans/ask-on-qwen-gemini-spike.md` (Cursor).
 
@@ -1273,7 +1292,7 @@ worca can run pipelines on Cursor's headless CLI agent. Chat does not run on Cur
 
 worca can run pipelines on Google's Gemini CLI (`gemini`) and on Qwen Code (`qwen`). Qwen Code is a fork of Gemini CLI, and worca runs both the same way; where they differ, this section says so. Both are in **beta**. Chat runs on both, locked down to worca's own tools (see **Chat on Gemini CLI and Qwen Code** below); with an API key, Gemini and Qwen models also run in Chat on Claude Code ([Gemini and Qwen models](#gemini-and-qwen-models)).
 
-Verified on Gemini CLI 0.63.0 and Qwen Code 0.25.0. The captured streams and every fact the adapters rely on are in `test/fixtures/gemini/README.md` and `test/fixtures/qwen/README.md`.
+Verified on Gemini CLI 0.63.0 (worca's policy file also on 0.71.1) and Qwen Code 0.25.0. The captured streams and every fact the adapters rely on are in `test/fixtures/gemini/README.md` and `test/fixtures/qwen/README.md`.
 
 1. Install the CLI (`npm i -g @google/gemini-cli` or `npm i -g @qwen-code/qwen-code`) and make sure worca finds it: on `PATH`, or `WORCA_GEMINI_BIN` / `WORCA_QWEN_BIN` in worca's environment. On Windows an npm install needs no `WORCA_*_BIN`: worca runs the package's native `.exe` when it finds one next to npm's `.cmd` shim, else `node <entry script>` from the shim (never a shell), and the variable may point at a `.exe` or a `.cmd`.
 2. Sign in:
@@ -1287,12 +1306,12 @@ Verified on Gemini CLI 0.63.0 and Qwen Code 0.25.0. The captured streams and eve
 
 **Cost.** Neither CLI reports a cost, only tokens, so the run's cost shows as *cost unknown*, never $0.00. A pipeline cost limit cannot count their spend; the run log says so.
 
-**Helper jobs run on Claude**, as on Cursor: titles, the run overview, the PR description, the Auto workflow classifier and Away mode's night decider. They read text worca did not write, and these CLIs have no read-only mode for a helper job. The memory defrag and a workspace scan run on the engine itself.
+**Helper jobs run on Claude**, as on Cursor: titles, the run overview, the PR description, the Auto workflow classifier and Away mode's night decider. They read text worca did not write, and these CLIs have no read-only mode for a helper job. The memory defrag and a workspace scan run on the engine itself. A workspace scan uses the model you pick, else the engine's Workspace scan helper slot, then its Everyday tasks role, then its Worca default, else it asks for a model. Pick the engine with the Engine selector in the wizard, the pick-a-model window or Settings › Runs › Workspaces.
 
 **What they hold, and what they do not.**
 
 - Both run every tool without asking (`--approval-mode yolo`). worca's deny rules are the guard:
-  - **Gemini CLI**: an `--admin-policy` file in worca's own temp folder, at the admin tier, so it outranks your own policies. A bare `Bash`, `WebFetch`, `WebSearch`, a bare `Read`/`Edit`/`Write` and MCP server or tool rules are held. Command rules (`Bash(git push:*)`) are matched against the start of the command, so `env git push` gets past them, and path rules stop Gemini CLI's file tools, not its shell: both are held **only in part**, and need **Allow unguarded** (`--allow-unguarded-engine`). If Gemini CLI reports that it could not read the policy file, the run stops (Gemini would otherwise run with no rule). If your machine's system policy folder already holds policy files, Gemini CLI ignores worca's, so the run refuses.
+  - **Gemini CLI**: an `--admin-policy` file in worca's own temp folder, at the admin tier, so it outranks your own policies. A bare `Bash`, `WebFetch`, `WebSearch`, a bare `Read`/`Edit`/`Write` and MCP server or tool rules are held. Command rules (`Bash(git push:*)`) are matched against the start of the command, so `env git push` gets past them, and path rules stop Gemini CLI's file tools, not its shell: both are held **only in part**, and need **Allow unguarded** (`--allow-unguarded-engine`). If Gemini CLI reports that it could not read the policy file, the run stops (Gemini would otherwise run with no rule), and the pause shows Gemini's reason (for example the rule's pattern it refused). If your machine's system policy folder already holds policy files, Gemini CLI ignores worca's, so the run refuses.
   - **Qwen Code** reads Claude's rule syntax itself, so worca hands it the rules as written. Command rules are held only in part (the same `env` gap), and so are `Edit(…)`/`Write(…)` path rules: they stop Qwen Code's file tools, not its shell, which can still write that path. Both need **Allow unguarded** (`--allow-unguarded-engine`). A `Read` rule also stops the shell from reading that file. Rules on tools Qwen Code does not have are not held.
 - Under a set that scrubs the environment, Qwen Code gets the environment names of the provider it is set to (its chosen sign-in, else the provider its environment names) and no other's: worca's own keys for other providers stay out of its shell.
 - No per-role tool restriction, sub-agents, hook telemetry, native skills or turn cap. The run log lists each one at start. Research fan-out runs serially. Gemini CLI has no flag to add to its system prompt, so worca's system prompt is folded into the prompt; Qwen Code takes it with `--append-system-prompt`.
@@ -1366,7 +1385,7 @@ worca can run pipelines on [OpenCode](https://opencode.ai) (`opencode run`), bot
 
 **Cost.** OpenCode prices every step from its own price table, and worca books that cost, sub-agents included (worca reads each sub-agent session's cost with `opencode export`, or `opencode session export` on 2.x). A provider OpenCode has no prices for (a custom one in your `opencode.json`) reports $0: add a price to the model on the Models page, and worca uses it.
 
-**Helper jobs run on Claude.** On an OpenCode run, titles, the run overview, the PR description, the Auto workflow classifier and Away mode's night decider run on Claude, as on a Claude run: they read text worca did not write, and no read-only mode of OpenCode has been verified. The memory defrag and a workspace scan run on OpenCode itself.
+**Helper jobs run on Claude.** On an OpenCode run, titles, the run overview, the PR description, the Auto workflow classifier and Away mode's night decider run on Claude, as on a Claude run: they read text worca did not write, and no read-only mode of OpenCode has been verified. The memory defrag and a workspace scan run on OpenCode itself. A workspace scan uses the model you pick, else OpenCode's Workspace scan helper slot, then its Everyday tasks role, then its Worca default, else it asks for a model. Pick the engine with the Engine selector in the wizard, the pick-a-model window or Settings › Runs › Workspaces.
 
 **What OpenCode holds, and what it does not.**
 
@@ -1693,8 +1712,8 @@ talks to answers at all.
   endpoint answers ("network back — retrying", with a fresh retry budget). An
   interactive run opens the recovery prompt at once with a "waiting for network…"
   note; the prompt picks Retry by itself when the endpoint answers, and you can
-  still pick Retry or Pause yourself. The run page shows a "Waiting for network…"
-  banner while a step waits. Pause and Stop end the wait at once.
+  still pick Retry or Pause yourself. The run page's row that needs you says
+  it is waiting for the network while a step waits. Pause and Stop end the wait at once.
 - **The longest wait** — 4 hours by default, counted from the run's FIRST network
   failure and kept across resumes. Past it, a `--yes` run pauses as recoverable and
   an interactive prompt waits for your answer, as before.

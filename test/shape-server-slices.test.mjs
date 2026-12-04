@@ -4,9 +4,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import { JSDOM } from 'jsdom';
@@ -34,6 +33,7 @@ import { world, SIXTEEN_RUN_STATES } from './helpers/shape-sixteen-runs.mjs';
 import { planStop, heldRefusal } from '../src/shared/shape/run-stops.mjs';
 // A namespace read, so a missing new export (featureAnswerPlace, whereToAnswerOf) fails only its own tests.
 import * as CHAIN from '../src/core/shape/chain.mjs';
+import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after, 'worca-shape-server-slices-');
 
@@ -53,7 +53,7 @@ before(async () => {
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${srv.address().port}`;
   wsBase = `ws://127.0.0.1:${srv.address().port}/ws`;
-  project = mkdtempSync(join(tmpdir(), 'worca-shape-server-slices-proj-'));
+  project = tmpDir('worca-shape-server-slices-proj-');
   getDb();
 });
 after(async () => {
@@ -371,7 +371,7 @@ test('approve-each off releases a held run', async () => {
 test('Away on: a tick keeps the run held and featureView(id).held stays set', async () => {
   const keys = ['HOME', 'USERPROFILE', 'WORCA_TEST_ALLOW_HOME_FALLBACK'];
   const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
-  const home = mkdtempSync(join(tmpdir(), 'worca-shape-away-home-'));
+  const home = tmpDir('worca-shape-away-home-');
   process.env.HOME = home; process.env.USERPROFILE = home; process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   try {
     mkdirSync(join(home, '.worca-cc'), { recursive: true });
@@ -1349,6 +1349,30 @@ test("small runs: schedulerTick starts slice 4 from slice 2's branch while slice
   assert.equal(run.branch.source, `feat/${w.pids[1]}`);
 }));
 
+// A run reads done before its teardown commits the agent's work to its branch: a slice started in between branched off
+// without that commit, and the One ship then refused HEAD_MISSING_WORK. So the next slice waits until that run settles,
+// and the settle itself starts it (no tick of the test's own after the settle).
+for (const [flag, env] of [['on', SMALL_ON], ['off', SMALL_OFF]]) {
+  test(`small runs ${flag}: a slice waits while the run before it is done but still finishing, and starts as it settles`, () => withEnvVars(env, async () => {
+    const w = shipWorld({ slices: 3, prs: false });
+    unrun(w.f.id, 3);
+    const t3 = sliceTicket(w.f.id, 3);
+    quietBut(t3);
+    const e = { id: `finishing-${w.pids[1]}`, kind: 'run', status: 'done', events: [], orch: { stop: async () => {} }, pipelineId: w.pids[1], settled: false };
+    runs.set(e.id, e);
+    try {
+      for (let i = 0; i < 3; i++) await schedulerTick();
+      assert.equal(getTicket(t3).status, 'scheduled', 'run 2 has not settled: run 3 waits');
+      e.settled = true;
+      await testing.afterRunSettled(plainSettle(w.pids[1]));
+      for (const end = Date.now() + 5000; ['scheduled', 'firing'].includes(getTicket(t3).status) && Date.now() < end;) await sleep(20);
+      assert.equal(getTicket(t3).status, 'fired', getTicket(t3).failReason || '');
+    } finally { runs.delete(e.id); }
+    const run = await firedRun(t3);
+    assert.equal(run.branch.source, `feat/${w.pids[1]}`);
+  }));
+}
+
 test('small runs: a re-plan that carries requirements fires on the slice-requirements workflow', () => withEnvVars(SMALL_ON, async () => {
   const w = shipWorld({ slices: 3, prs: false });
   const db = getDb();
@@ -1461,7 +1485,8 @@ test('E1 small runs: slice 4 is held while runs 2 and 3 clash; Start now answers
     assert.equal(getTicket(t4).failReason, null);
     const v = await view(w.f.id);
     assert.equal(v.approveEach, false);
-    assert.deepEqual(v.held, { index: 4, ticketId: t4, reason });
+    // Slice 8 (D9): the clash's run numbers travel with the reason, for the held stop's "runs 2 and 3".
+    assert.deepEqual(v.held, { index: 4, ticketId: t4, reason, runs: [2, 3] });
     // Start now with the clash unsettled: refused with the reason, and nothing starts.
     const refused = await start();
     assert.deepEqual([refused.status, await refused.json()], [409, { error: reason, code: 'DEPENDENCY_CLASH' }]);
@@ -1547,7 +1572,7 @@ test("E2 (R-qa-2) small runs: run 4's built-on branch moves after the clash chec
     assert.deepEqual({ status: ticket.status, pipelineId: ticket.pipelineId, forced: ticket.forced, failReason: ticket.failReason },
       { status: 'scheduled', pipelineId: null, forced: false, failReason: null });
     // 2, 3. The feature holds on the clash.
-    assert.deepEqual(featureView(w.f.id).held, { index: 4, ticketId: t4, reason });
+    assert.deepEqual(featureView(w.f.id).held, { index: 4, ticketId: t4, reason, runs: [2, 3] });
     assert.equal(featureView(w.f.id).slices.find((s) => s.index === 4).state, 'held');
     // 4. No failed-run notice.
     assert.deepEqual(runErrorNotices(t4), []);
@@ -1765,7 +1790,7 @@ test('C3 routes: a held answer replies {ok:true, held:true}; a foreign payload 4
     assert.equal(w.e2.pendingQuestion.id, 'gate-w9-3', 'the question stays open');
     r = await post('/api/answer', { runId: w.e2.id, id: 'gate-w9-3', payload: { decision: 'continue' } });
     assert.equal(r.status, 409);
-    assert.deepEqual(await r.json(), { error: 'this stop is already answered: it goes on after run 3', code: 'STOP_HELD' });
+    assert.deepEqual(await r.json(), { error: 'this stop is already answered: it continues after run 3', code: 'STOP_HELD' });
     assert.equal(w.answered.length, 0);
     assert.equal((await view(w.f.id)).slices[1].state, 'questions');
   } finally { w.cleanup(); }
@@ -2452,8 +2477,8 @@ test("S5: run 9's boot resume fails, the next tick starts run 10", () => withEnv
  *  paused run resumeRun can resume (worktree on disk, resume point); run `working` a running runs-map entry. */
 async function resumeServerWorld({ paused = 5, working = 8, marked = true, second = null, rp = {} } = {}) {
   getDb().prepare("UPDATE scheduled_runs SET status = 'canceled' WHERE status = 'scheduled'").run();
-  const proj = mkdtempSync(join(tmpdir(), 'worca-s7-proj-'));
-  const wt = mkdtempSync(join(tmpdir(), 'worca-s7-wt-'));
+  const proj = tmpDir('worca-s7-proj-');
+  const wt = tmpDir('worca-s7-wt-');
   await addProject({ name: `s7-${nextId()}`, path: proj });
   const origin = pipe('done');
   const f = createSliceFeature({ pipelineId: origin, projectDir: proj, title: 'Resume waits', outline: outlineOf(8), perspectives: ['product'],
@@ -2464,7 +2489,7 @@ async function resumeServerWorld({ paused = 5, working = 8, marked = true, secon
   fire(f.id, paused, pid);
   let pid2 = null;
   if (second != null) {
-    const wt2 = mkdtempSync(join(tmpdir(), 'worca-s7-wt-'));
+    const wt2 = tmpDir('worca-s7-wt-');
     ({ id: pid2 } = await seedPipeline(proj, { title: `run ${second}`, status: 'paused',
       branch: { source: 'main', feature: 'f', worktreeDir: wt2, reusedExisting: false }, resumePoint: graphResumePoint({ pipelineDir: proj }) }));
     fire(f.id, second, pid2);

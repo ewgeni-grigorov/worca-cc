@@ -54,9 +54,9 @@
 // so a saved root takes effect for new runs/listing without a server restart.
 
 import { isAnswererLead, answererLeadKeys } from '../shared/answerer.mjs';
-import { CHAT_SOURCE_BRANCH_MODES, SOURCE_BRANCH_TEXT, normalizeChatSourceBranch } from '../shared/chat-source-branch.mjs';
+import { CHAT_SOURCE_BRANCH_MODES, SOURCE_BRANCH_TEXT } from '../shared/chat-source-branch.mjs';
 import { mkdir, writeFile, rename } from 'node:fs/promises';
-import { suggestModelHandle } from '../shared/connections.mjs';
+import { suggestModelHandle, runsOn, effortsOn } from '../shared/connections.mjs';
 export { suggestModelHandle };
 import { readFileSync, existsSync, statSync, mkdirSync, chmodSync, readdirSync } from 'node:fs';
 import { writeJsonAtomic } from './json-atomic.mjs';
@@ -75,7 +75,7 @@ import { refsDropped, resolveSettingsSecretSync, settingsSecretField, settingsSe
 import { MODEL_ROLES } from '../shared/model-roles.mjs';
 import { GHE_COM_ACCOUNT_TYPE, normalizeGheHost, copilotBlockHost } from './ghe-host.mjs';
 import { CODEX_PRICES, listPriceFor } from './list-prices.mjs';
-import { engineLabel } from '../shared/engine-switch.mjs';
+import { engineLabel, ENGINE_NAMES, pinsSubagentModel } from '../shared/engine-switch.mjs';
 import { validateNightPatch, NIGHT_TOGGLES } from './night/config.mjs';
 import { normalizeDomainList, normalizeDomainPattern, domainError, DOMAIN_LIST_MAX, RESERVED_KEY_VAR } from './web-allowlist.mjs';
 import { normaliseDimensions } from '../shared/tag-dimensions.mjs';
@@ -620,45 +620,75 @@ export function workspaceScanModels() {
 }
 
 /**
- * Validate `{ scanModel, scanEffort, agentModel, agentEffort }`, or null / '' to clear. The scan
- * model is a catalog id — with `models` it must name an entry (catalog casing back) that offers
- * scanEffort; a blank scanEffort means the model's default. The project agents' model is a
- * sub-agent alias: the Task tool takes aliases only (model-env.mjs SUBAGENT_MODELS).
- * @returns {{scanModel:string, scanEffort:(string|null), agentModel:string, agentEffort:string}|null}
- * @throws {Error} on any malformed field, an unknown model or an effort the model does not offer
+ * Validate `{ engine?, scanModel, scanEffort, agentModel, agentEffort, allowUnguardedEngine? }`, or null / '' to clear.
+ * The scan model is a catalog id — with `models` it must name an entry (catalog casing back) that the engine runs and
+ * that offers scanEffort on it; a blank scanEffort means the model's default. On Claude the project agents' model is a
+ * sub-agent alias (the Task tool takes aliases only, model-env.mjs SUBAGENT_MODELS); on every other engine project agents
+ * run on the scan model, so both agent fields must be empty and come back null. `engine` is kept only when given (a pick
+ * without one is a legacy Claude pick); `allowUnguardedEngine` is kept only as `true` on a non-Claude engine.
+ * @returns {{scanModel:string, scanEffort:(string|null), agentModel:(string|null), agentEffort:(string|null), engine?:string, allowUnguardedEngine?:true}|null}
+ * @throws {Error} on any malformed field, an unknown model, a model the engine does not run or an effort it does not offer
  */
-export function assertWorkspaceScanInput(input, models = null) {
+export function assertWorkspaceScanInput(input, models = null, { allowNullScan = false } = {}) {
   if (input === '' || input === null || input === undefined) return null;
   if (typeof input !== 'object' || Array.isArray(input)) {
-    throw new Error('workspaceScan must be { scanModel, scanEffort, agentModel, agentEffort } or null');
+    throw new Error('workspaceScan must be { engine?, scanModel, scanEffort, agentModel, agentEffort } or null');
   }
   const s = (v) => (typeof v === 'string' ? v.trim() : '');
+  const engineRaw = input.engine === null || input.engine === undefined ? '' : input.engine;
+  if (typeof engineRaw !== 'string' || (engineRaw.trim() && !ENGINE_NAMES.includes(engineRaw.trim())) || engineRaw.trim() === 'mock') {
+    throw new Error(`workspaceScan.engine must be one of ${ENGINE_NAMES.join(' | ')}`);
+  }
+  const engine = engineRaw.trim();
+  const E = engine || 'claude';
   let scanModel = s(input.scanModel);
   const scanEffort = s(input.scanEffort) || null;
   const agentModel = s(input.agentModel);
   const agentEffort = s(input.agentEffort);
-  if (!scanModel || scanModel.length > DEFRAG_MODEL_MAX_LEN) throw new Error('workspaceScan.scanModel must be a catalog model id');
-  if (scanEffort && !EFFORTS.includes(scanEffort)) throw new Error(`workspaceScan.scanEffort must be one of ${EFFORTS.join(' | ')}`);
-  if (!SUBAGENT_MODELS.includes(agentModel)) throw new Error(`workspaceScan.agentModel must be one of ${SUBAGENT_MODELS.join(' | ')}`);
-  if (!EFFORTS.includes(agentEffort)) throw new Error(`workspaceScan.agentEffort must be one of ${EFFORTS.join(' | ')}`);
-  if (Array.isArray(models)) {
+  // A null scan model only for the resolved defaults (model-roles.mjs jobScanModels under "Let Claude Code decide"):
+  // no model flag. A stored body always names one.
+  if (allowNullScan && (input.scanModel === null || input.scanModel === undefined)) scanModel = null;
+  else if (!scanModel || scanModel.length > DEFRAG_MODEL_MAX_LEN) throw new Error('workspaceScan.scanModel must be a catalog model id');
+  if (!Array.isArray(models) && scanEffort) {
+    const list = effortsForEngine(E);
+    if (!list.includes(scanEffort)) throw new Error(`workspaceScan.scanEffort must be one of ${list.join(' | ')}`);
+  }
+  let outAgentModel = null;
+  let outAgentEffort = null;
+  if (pinsSubagentModel(E)) {
+    if (!SUBAGENT_MODELS.includes(agentModel)) throw new Error(`workspaceScan.agentModel must be one of ${SUBAGENT_MODELS.join(' | ')}`);
+    if (!EFFORTS.includes(agentEffort)) throw new Error(`workspaceScan.agentEffort must be one of ${EFFORTS.join(' | ')}`);
+    outAgentModel = agentModel; outAgentEffort = agentEffort;
+  } else {
+    if (agentModel && (!scanModel || agentModel.toLowerCase() !== scanModel.toLowerCase())) {
+      throw new Error(`workspaceScan.agentModel: project agents on ${engineLabel(E)} run on the scan model — leave it empty`);
+    }
+    if (agentEffort) throw new Error(`workspaceScan.agentEffort: project agents on ${engineLabel(E)} run on the scan model — leave it empty`);
+  }
+  if (Array.isArray(models) && scanModel) {
     const hit = models.find((m) => m && typeof m.id === 'string' && m.id.toLowerCase() === scanModel.toLowerCase());
     if (!hit) throw new Error(`unknown model "${scanModel}" — add it to the catalog first`);
     scanModel = hit.id;
-    if (scanEffort && !(Array.isArray(hit.efforts) && hit.efforts.includes(scanEffort))) {
-      throw new Error(`${scanModel} does not offer effort "${scanEffort}"`);
+    if (!runsOn(hit, E)) throw new Error(`${scanModel} does not run on ${engineLabel(E)} — pick a model that engine runs`);
+    const offered = E === 'claude' ? hit.efforts : effortsOn(hit, E);
+    if (scanEffort && !(Array.isArray(offered) && offered.includes(scanEffort))) {
+      throw new Error(`${scanModel} does not offer effort "${scanEffort}" on ${engineLabel(E)}`);
     }
   }
-  return { scanModel, scanEffort, agentModel, agentEffort };
+  const c = input.allowUnguardedEngine;
+  if (c !== undefined && c !== null && typeof c !== 'boolean') throw new Error('workspaceScan.allowUnguardedEngine must be true or absent');
+  const consent = c === true && E !== 'claude';
+  return { scanModel, scanEffort, agentModel: outAgentModel, agentEffort: outAgentEffort, ...(engine ? { engine } : {}), ...(consent ? { allowUnguardedEngine: true } : {}) };
 }
 
 /** Store (or, on null, clear) the pick — read-modify-write of the `workspaces` block. */
 export async function setWorkspaceScanModels(input, { models = null } = {}) {
-  const pick = assertWorkspaceScanInput(input, models);
+  const checked = assertWorkspaceScanInput(input, models);
+  const { allowUnguardedEngine: _consent, ...pick } = checked || {};   // Settings never stores consent (D8)
   const settings = readSettings();
   const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
   const ws = isObj(settings.workspaces) ? { ...settings.workspaces } : {};
-  if (pick) ws.scan = pick; else delete ws.scan;
+  if (checked) ws.scan = pick; else delete ws.scan;
   if (Object.keys(ws).length) settings.workspaces = ws; else delete settings.workspaces;
   await persistSettings(settings);
   return { workspaceScan: workspaceScanModels() };
@@ -1193,12 +1223,11 @@ export function chatPrefs() {
   }
   // `suggestions`: Ask Worca's next-prompt ghost text after each reply — default ON, only a stored false stops it.
   // `summariseCommands` (#911, flag commandSummaries): chat commands as one-line rows — default ON.
-  // `sourceBranch`: "Chat runs: source branch", normalised for display (the gate reads the cascade, not this).
   return { notify, channels, scriptTools: chat.scriptTools !== false, suggestions: chat.suggestions !== false,
-    summariseCommands: chat.summariseCommands !== false, sourceBranch: normalizeChatSourceBranch(chat.sourceBranch) };
+    summariseCommands: chat.summariseCommands !== false };
 }
 
-/** "Chat runs: source branch" input: one of the modes, or null (back to the default). Throws the shared sentence. */
+/** "Chat runs: source branch" input for a project: one of the modes, or null (no own value). Throws the shared sentence. */
 export function assertChatSourceBranchInput(value) {
   if (value !== null && !CHAT_SOURCE_BRANCH_MODES.includes(value)) throw new Error(SOURCE_BRANCH_TEXT.invalid);
   return value;
@@ -1207,9 +1236,9 @@ export function assertChatSourceBranchInput(value) {
 /**
  * Merge-patch the chat prefs: {notify?: {done?, error?, question?, paused?, away?},
  * channels?: {"<plugin>/<id>"?: {enabled: boolean}}, scriptTools?: boolean, suggestions?: boolean,
- * summariseCommands?: boolean, sourceBranch?: 'current'|'ask'|'require'|null}.
+ * summariseCommands?: boolean}.
  * Unknown notify keys and a non-boolean scriptTools / suggestions / summariseCommands are rejected (400 at the API layer);
- * channels merge per key. A null sourceBranch deletes it (back to 'ask'); any other value outside the modes throws.
+ * channels merge per key. A sourceBranch key is refused whatever its value: that setting is per project.
  */
 export async function setChatPrefs(patch = {}) {
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('chat prefs must be an object');
@@ -1222,8 +1251,7 @@ export async function setChatPrefs(patch = {}) {
   if (hasSuggestions && typeof patch.suggestions !== 'boolean') throw new Error('chat suggestions must be true or false');
   const hasSummaries = Object.prototype.hasOwnProperty.call(patch, 'summariseCommands');
   if (hasSummaries && typeof patch.summariseCommands !== 'boolean') throw new Error('chat summariseCommands must be true or false');
-  const hasSourceBranch = Object.prototype.hasOwnProperty.call(patch, 'sourceBranch');
-  if (hasSourceBranch) assertChatSourceBranchInput(patch.sourceBranch);
+  if (Object.prototype.hasOwnProperty.call(patch, 'sourceBranch')) throw new Error(SOURCE_BRANCH_TEXT.perProject);
   const settings = readSettings();
   const cur = settings.chat && typeof settings.chat === 'object' ? settings.chat : {};
   settings.chat = {
@@ -1238,9 +1266,7 @@ export async function setChatPrefs(patch = {}) {
     ...(hasScriptTools ? { scriptTools: patch.scriptTools } : {}),
     ...(hasSuggestions ? { suggestions: patch.suggestions } : {}),
     ...(hasSummaries ? { summariseCommands: patch.summariseCommands } : {}),
-    ...(hasSourceBranch && patch.sourceBranch !== null ? { sourceBranch: patch.sourceBranch } : {}),
   };
-  if (hasSourceBranch && patch.sourceBranch === null) delete settings.chat.sourceBranch;
   await persistSettings(settings);
   return chatPrefs();
 }
@@ -2223,11 +2249,11 @@ export function guideModel() {
   };
   const m = isObj(v) ? v.model : undefined;
   if (typeof m !== 'string' || !m.trim() || m.length > DEFRAG_MODEL_MAX_LEN) {
-    warnOnce(v, 'Guide uses the cheapest ready Claude model');
+    warnOnce(v, 'Refiner uses the cheapest ready Claude model');
     return { model: null, effort: null };
   }
   const effort = typeof v.effort === 'string' && EFFORTS.includes(v.effort) ? v.effort : null;
-  if (v.effort !== undefined && v.effort !== null && effort === null) warnOnce(v, 'Guide uses the model\'s default effort');
+  if (v.effort !== undefined && v.effort !== null && effort === null) warnOnce(v, 'Refiner uses the model\'s default effort');
   return { model: m.trim(), effort };
 }
 
@@ -3880,7 +3906,7 @@ export async function setScheduleDefaults(patch = {}) {
 }
 
 /** The person a Chat home pin list belongs to: the signed-in name lowercased, '' for a local or operator install. */
-const pinsPersonKey = (person) => String(person ?? '').trim().toLowerCase();
+export const pinsPersonKey = (person) => String(person ?? '').trim().toLowerCase();
 function pinsMap(settings) {
   const m = settings.chatHomePins;
   // A null-prototype copy: a person named "__proto__" stays an ordinary key.
@@ -3951,7 +3977,7 @@ export function guidePrefsFor(person) {
 
 /** A prefs patch: an object of one or more of on, offerSeen, rowsOpen, each a boolean. Throws { code: 'BAD_GUIDE_PREFS' }. */
 export function assertGuidePrefsInput(patch) {
-  const bad = () => Object.assign(new Error('Guide preferences take on, offerSeen and rowsOpen, each true or false'), { code: 'BAD_GUIDE_PREFS' });
+  const bad = () => Object.assign(new Error('Refiner preferences take on, offerSeen and rowsOpen, each true or false'), { code: 'BAD_GUIDE_PREFS' });
   if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw bad();
   const keys = Object.keys(patch);
   if (!keys.length) throw bad();
@@ -3975,6 +4001,33 @@ export async function setGuidePrefsFor(person, patch) {
   settings.answererProfiles = map;
   await persistSettings(settings);
   return guidePrefsFor(person);
+}
+
+// The Story's once-only sentence (flag shaperSmallRuns): `storyIntroSeen` in the person's answerer record, outside the
+// Guide prefs. Person keys claimed in this process, set before any write so two stories stored at once get one sentence.
+const storyIntroClaimed = new Set();
+
+/** True exactly once per person: when their first story is stored. Marks the record (keeping every other key). False
+ *  when already marked or claimed, under the test home guard, or when the write fails (the claim is kept: at worst one
+ *  sentence missed, never two). Never throws. */
+export async function claimStoryIntro(person) {
+  try {
+    if (homeGuarded()) return false;
+    const key = pinsPersonKey(person);
+    if (storyIntroClaimed.has(key)) return false;
+    storyIntroClaimed.add(key);
+    const settings = readSettings();
+    const map = answererMap(settings);
+    const record = map[key] && typeof map[key] === 'object' && !Array.isArray(map[key]) ? { ...map[key] } : {};
+    if (record.storyIntroSeen === true) return false;
+    record.storyIntroSeen = true;
+    map[key] = record;
+    settings.answererProfiles = map;
+    await persistSettings(settings);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Local tag dimensions (Settings › Tags): used when the run target's team policy sets none. Never throws. */

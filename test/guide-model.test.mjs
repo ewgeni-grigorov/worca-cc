@@ -4,12 +4,12 @@
 // Claude model; none ready, no model. settings.json lives under HOME, so HOME is sandboxed before src/core loads.
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpDir } from './helpers/tmp.mjs';
 
-const home = mkdtempSync(join(tmpdir(), 'worca-cc-guidemodel-home-'));
-const whome = mkdtempSync(join(tmpdir(), 'worca-cc-guidemodel-whome-'));
+const home = tmpDir('worca-cc-guidemodel-home-');
+const whome = tmpDir('worca-cc-guidemodel-whome-');
 const prevEnv = {
   HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, WORCA_HOME: process.env.WORCA_HOME,
   WORCA_TEST_ALLOW_HOME_FALLBACK: process.env.WORCA_TEST_ALLOW_HOME_FALLBACK,
@@ -44,7 +44,7 @@ const UNSET = { model: null, effort: null };
 
 test('R-arch-3: a stored catalog model is the Guide model, source "settings"', async () => {
   writeSettings({ guideModel: { model: 'CLAUDE-OPUS-5-5', effort: 'high' } });
-  assert.deepEqual(await resolve(), { model: 'claude-opus-5-5', effort: 'high', source: 'settings', stale: null });
+  assert.deepEqual(await resolve(), { model: 'claude-opus-5-5', effort: 'high', source: 'settings', stale: null, refusal: null });
 });
 
 test('R-arch-3 example: changing the stored model changes the model the next call runs on', async () => {
@@ -54,13 +54,10 @@ test('R-arch-3 example: changing the stored model changes the model the next cal
   assert.equal((await resolve()).model, 'claude-sonnet-5-5');
 });
 
-test('unset: the cheapest ready Claude model at its lowest effort, source "auto", never another helper\'s pick', async () => {
+test('follows the Quick role: unset, Worca\'s Quick default (source "default"), never another helper\'s pick or the cheapest ready model', async () => {
   writeSettings({ commandSummaryModel: { model: 'claude-opus-5-5' }, namingModel: { model: 'claude-opus-5-5' } });
-  const { resolveNamingModel } = await import('../src/core/naming.mjs');
   const got = await resolve();
-  assert.deepEqual(got, resolveNamingModel(UNSET, ROWS, noCost));
-  assert.equal(got.source, 'auto');
-  assert.ok(got.model);
+  assert.deepEqual([got.model, got.source], ['claude-haiku-5-5', 'default']);
 });
 
 test('unset with a Quick jobs role: Guide runs on the role\'s model; its own pick wins over the role', async () => {
@@ -71,13 +68,11 @@ test('unset with a Quick jobs role: Guide runs on the role\'s model; its own pic
   assert.equal((await resolve()).model, 'claude-opus-5-5');
 });
 
-test('no ready model: model null; a stored id the catalog no longer carries is named stale', async () => {
-  const none = [row('claude-haiku-5-5', { needsSignIn: true })];
-  assert.equal((await resolve(none)).model, null);
-  assert.equal((await resolve([])).model, null);
+test('no model in the catalog: model null; a stored id the catalog no longer carries follows the role, named stale', async () => {
+  assert.equal((await resolve([])).model, null, 'a catalog without the pick: no model');
   writeSettings({ guideModel: { model: 'gone-model' } });
   const got = await resolve();
-  assert.equal(got.source, 'auto');
+  assert.equal(got.model, 'claude-haiku-5-5', 'the Quick jobs role (Worca\'s default), never nothing');
   assert.equal(got.stale, 'gone-model');
 });
 
@@ -87,10 +82,23 @@ test('guideModel(): both null when unset; an invalid stored value reads { model:
   for (const bad of ['claude-opus-5-5', { effort: 'high' }, { model: '  ' }, 42]) {
     writeSettings({ guideModel: bad });
     assert.deepEqual(settings.guideModel(), UNSET, JSON.stringify(bad));
-    assert.equal((await resolve()).source, 'auto', JSON.stringify(bad));
+    assert.equal((await resolve()).source, 'default', JSON.stringify(bad));
   }
   writeSettings({ guideModel: { model: ' claude-opus-5-5 ', effort: 'nonsense' } });
   assert.deepEqual(settings.guideModel(), { model: 'claude-opus-5-5', effort: null });
+});
+
+test('guideModel(): the console warnings of a bad stored value name Refiner', (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  // Values no other case stores: each value is warned about once per process.
+  writeSettings({ guideModel: 'a-bare-string-for-the-warning' });
+  settings.guideModel();
+  writeSettings({ guideModel: { model: 'claude-opus-5-5', effort: 'a-bad-effort-for-the-warning' } });
+  settings.guideModel();
+  const lines = warn.mock.calls.map((c) => String(c.arguments[0]));
+  assert.equal(lines.length, 2, lines.join('\n'));
+  assert.match(lines[0], /^\[worca\] invalid guideModel .* — Refiner uses the cheapest ready Claude model$/);
+  assert.match(lines[1], /^\[worca\] invalid guideModel .* — Refiner uses the model's default effort$/);
 });
 
 test('setGuideModel: validated against the catalog, stored under guideModel, null deletes the key; other keys stay', async () => {

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { makePanel } from './helpers/ask-panel-harness.mjs';
 import { stampFrames } from './helpers/ask-frames.mjs';
 import { checkRows } from './helpers/rows.mjs';
+import { assertRunIcon, assertNoRunIcon } from './helpers/run-icon.mjs';
 import { _resetAnswerer } from '../ui/public/answerer.mjs';
 
 const TID = 'ask_00000001';
@@ -828,6 +829,11 @@ test('ask-panel-card: a scheduled proposal makes Schedule primary (Start now the
       assert.ok(line.querySelector('[data-ask-card-sched-change]'), 'Change… opens the sheet');
       const go = cardEl.querySelector('[data-ask-card-start]');
       assert.equal(go.textContent, 'Schedule');
+      assertNoRunIcon(go);   // schedule mode: the clock takes the run icon's place
+      assert.equal(go.querySelectorAll('svg').length, 1, 'the clock');
+      assertRunIcon(cardEl.querySelector('[data-ask-card-start-now]'), 'Start now');
+      assertRunIcon(cardEl.querySelector('[data-ask-card-open-np]'), 'Open in New run');
+      assert.equal(cardEl.querySelector('[data-ask-card-open-np] > .run-label').textContent, 'Open in New run');
       assert.equal(cardEl.querySelector('[data-ask-card-schedule]'), null, 'no second Schedule… button');
       assert.equal(cardEl.querySelector('[data-ask-card-start-now]').dataset.minLevel, undefined, 'the answer is never gated (ui-levels rule 4)');
       go.click();
@@ -848,7 +854,11 @@ test('ask-panel-card: a scheduled proposal makes Schedule primary (Start now the
       assert.deepEqual(rec.runBodies.at(-1).repeat, { rule: REPEAT.rule, overlap: 'skip', maxFailures: 3 });
       const plain = await openWithCard(PROJECT_CARD);
       assert.equal(plain.doc.querySelector('[data-ask-card-schedule]').dataset.minLevel, 'advanced');
-      assert.equal(plain.doc.querySelector('[data-ask-card-start]').textContent, 'Start run');
+      const start = plain.doc.querySelector('[data-ask-card-start]');
+      assertRunIcon(start, 'Start run');
+      assert.equal(startLabel(start), 'Start run', 'the label stays a text node of the button');
+      assertNoRunIcon(plain.doc.querySelector('[data-ask-card-schedule]'));
+      assertNoRunIcon(plain.doc.querySelector('[data-ask-card-dismiss]'));
     } },
   ]);
 });
@@ -869,6 +879,8 @@ test('ask-panel-card: a card that became a repeating schedule follows the series
   assert.match(el.querySelector('.ask-card-sched-text').textContent, /^Fix login: Every weekday at 02:00 · next /);
   const [runNow, del] = [...el.querySelectorAll('button')];
   assert.equal(del.textContent, 'Delete schedule');
+  assertRunIcon(runNow, 'Run now');
+  assertNoRunIcon(del);
   runNow.click();
   await ctx.tick();
   assert.deepEqual(calls[0], ['POST', '/api/schedules/sch_0000abcd/run-now']);
@@ -894,6 +906,7 @@ test('schedule card: before / after, Decline and the action\'s own Apply post th
   assert.equal(el.querySelector('.ask-mcard-kind').textContent, 'Change time');
   assert.deepEqual([...el.querySelectorAll('.ask-scard-k')].map((x) => x.textContent), ['From', 'To']);
   assert.equal(el.querySelector('[data-ask-sc-apply]').textContent, 'Move');
+  assertNoRunIcon(el.querySelector('[data-ask-sc-apply]'));
   el.querySelector('[data-ask-sc-apply]').click();
   await ctx.tick();
   assert.deepEqual(rec.cardPosts.at(-1), [SC_ID, { state: 'applied' }]);
@@ -908,6 +921,14 @@ test('schedule card: before / after, Decline and the action\'s own Apply post th
   const apply = ctx.doc.querySelector('[data-ask-scard="proposed"] [data-ask-sc-apply]');
   assert.equal(apply.textContent, 'Delete');
   assert.ok(apply.classList.contains('btn-danger'), 'a removal reads as one');
+  const now = { ...card, action: 'run_now', summary: 'Run "Upgrade deps" now' };
+  ctx.panel.pushServerFrame({ type: 'ask-card', block: { kind: 'card', id: 'card_0000000a', state: 'proposed', card: now }, threadId: TID, messageId: MID, seq: 6 });
+  ctx.flush();
+  const runApply = [...ctx.doc.querySelectorAll('[data-ask-scard="proposed"] [data-ask-sc-apply]')].at(-1);
+  assertRunIcon(runApply, 'Run now');
+  runApply.click();
+  await ctx.tick();
+  assert.deepEqual(rec.cardPosts.at(-1), ['card_0000000a', { state: 'applied' }]);
 });
 
 const AFTER_S = { kind: 'after', after: { kind: 'pipeline', id: 'p1', title: 'Refactor', status: 'running' }, policy: 'any', sourceFromPrevious: true, text: 'After ‘Refactor’ finishes' };
@@ -1674,7 +1695,9 @@ test('ask-panel-card: Shape it first on the run proposal card', async () => {
       }
       const foot = cardEl.querySelector('.ask-rp-foot');
       assert.deepEqual([...foot.children].map((b) => b.matches('[data-ask-card-start]') ? startLabel(b) : b.textContent),
-        ['↗ Open in New run', 'Not now', 'Start planning']);
+        ['Open in New run', 'Not now', 'Start planning']);
+      assertRunIcon(foot.querySelector('[data-ask-card-start]'), 'Start planning');
+      assertRunIcon(foot.querySelector('[data-ask-card-open-np]'), 'Open in New run');
       assert.equal(foot.querySelector('[data-ask-card-open-np]').dataset.minLevel, undefined, 'the link shows at every level');
       main.querySelector('[data-ask-card-brief-more]').click();
       assert.equal(cardEl.querySelector('.ask-rp-brief-host').hidden, false);
@@ -3093,7 +3116,7 @@ test('ask-panel-card: direct card, flag on, medium or large', async () => {
       const shapeBtn = cardEl.querySelector('[data-ask-card-shape]');
       assert.equal(shapeBtn.textContent, 'Shape requirements');
       assert.ok(shapeBtn.classList.contains('btn-primary'));
-      assert.deepEqual([...cardEl.querySelector('.ask-rp-foot').children].map((b) => b.textContent), ['↗ Open in New run', 'Not now', 'Shape requirements']);
+      assert.deepEqual([...cardEl.querySelector('.ask-rp-foot').children].map((b) => b.textContent), ['Open in New run', 'Not now', 'Shape requirements']);
       const main = cardEl.querySelector('.ask-rp-shape-main');
       assert.ok(main.querySelector('.ask-rp-brief-preview') && main.querySelector('.ask-card-project-select') && main.querySelector('.ask-card-source'));
       assert.ok(cardEl.querySelector('[data-ask-card-advanced]'));
@@ -3217,7 +3240,7 @@ test('ask-panel-card: direct card, flag on, small or no size', async () => {
 });
 
 // ── Chat runs: source branch (plan steps 8–9): the card's gate comes from GET /api/run-defaults' chatSourceBranch ──
-const PICK_HINT = 'Pick a source branch to start this run. Set in Settings › Runs › Chat runs: source branch.';
+const PICK_HINT = "Pick a source branch to start this run. Set in this project's Settings › Chat › Chat runs: source branch.";
 // Shaper ask screens, slice 2 (flag shaperSmallRuns): the card reads the role sent with the message it answers, or
 // offers the picker as its first fact row; Shape requirements never waits for a role and reads no profile at start.
 const sentMessage = (role) => ['Shape this task first: propose a run with `shape`.', ...(role ? [`Asking as: ${role}.`] : []), 'Add export'].join('\n\n');
@@ -3531,7 +3554,7 @@ test('source branch, workspace card: the members that need a branch, the default
       assert.equal(cardEl.querySelector('.ask-card-member-src[data-project-key="proj-00000001"]').placeholder, 'Pick a branch…');
       assert.equal(cardEl.querySelector('.ask-card-member-src[data-project-key="lib-00000002"]').placeholder, 'auto');
       const hint = branchHint(cardEl);
-      assert.equal(hint.textContent, 'Pick a source branch for: proj. Set in Settings › Runs › Chat runs: source branch.');
+      assert.equal(hint.textContent, "Pick a source branch for: proj. Set in this project's Settings › Chat › Chat runs: source branch.");
       assert.equal(hint.parentElement, def.closest('.ask-rp-field'));
       assert.equal(cardEl.querySelector('details.ask-card-members-src').open, false);
       assert.ok(def.getAttribute('aria-describedby').split(' ').includes(hint.id));
@@ -3566,17 +3589,17 @@ test('source branch, workspace card: the members that need a branch, the default
       const cardEl = ctx.doc.querySelector('.ask-card');
       cardEl.querySelector('[data-ask-card-start]').click();
       for (let i = 0; i < 4; i++) await ctx.tick();
-      assert.equal(branchHint(cardEl).textContent, 'Pick a source branch for: proj. Set in Settings › Runs › Chat runs: source branch.');
+      assert.equal(branchHint(cardEl).textContent, "Pick a source branch for: proj. Set in this project's Settings › Chat › Chat runs: source branch.");
       assert.equal(cardEl.querySelector('[data-ask-card-start]').disabled, true);
       assert.equal(cardEl.querySelector('.ask-card-err').textContent, '');
     } },
-    { name: 'D16: one project and one user source → Settings › Runs; both project → the project variant', run: async () => {
-      const mixed = await openWithCard(WS_CARD, { sourceBranchMode: 'ask', sourceBranchSources: { 'proj-00000001': 'project', 'lib-00000002': 'user' } });
-      for (let i = 0; i < 3; i++) await mixed.tick();
-      assert.equal(branchHint(mixed.doc.querySelector('.ask-card')).textContent, 'Pick a source branch for: proj, lib. Set in Settings › Runs › Chat runs: source branch.');
-      const both = await openWithCard(WS_CARD, { sourceBranchMode: 'ask', sourceBranchSource: 'project' });
-      for (let i = 0; i < 3; i++) await both.tick();
-      assert.equal(branchHint(both.doc.querySelector('.ask-card')).textContent, "Pick a source branch for: proj, lib. Set in this project's Settings › Chat › Chat runs: source branch.");
+    { name: 'the members hint always names the project\'s Settings, whatever the sources', run: async () => {
+      const where = "Pick a source branch for: proj, lib. Set in this project's Settings › Chat › Chat runs: source branch.";
+      for (const rec of [{ sourceBranchSources: { 'proj-00000001': 'project', 'lib-00000002': 'default' } }, { sourceBranchSource: 'default' }, { sourceBranchSource: 'project' }]) {
+        const ctx = await openWithCard(WS_CARD, { sourceBranchMode: 'ask', ...rec });
+        for (let i = 0; i < 3; i++) await ctx.tick();
+        assert.equal(branchHint(ctx.doc.querySelector('.ask-card')).textContent, where, JSON.stringify(rec));
+      }
     } },
   ]);
 });
