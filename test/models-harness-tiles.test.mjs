@@ -112,6 +112,14 @@ test('a not-ready tile says why in short (the readiness row\'s cause, a lock), t
   assert.equal(tileOf(root, 'codex').title, 'codex is not signed in — run `codex login`');
 });
 
+test('a ready tile with a warning has it as its title; a ready one without says nothing', () => {
+  const doc = docOf();
+  const warn = 'no provider credentials in the agent\'s environment — only OpenCode Zen\'s free models (opencode.ai) will run';
+  const root = renderHarnessTiles(doc, { engines: [{ name: 'claude', ready: true, reason: null }, { name: 'opencode', ready: true, reason: warn }] });
+  assert.deepEqual([stateOf(tileOf(root, 'opencode')), tileOf(root, 'opencode').title], ['Ready', warn]);
+  assert.equal(tileOf(root, 'claude').title, '');
+});
+
 test('with no engine list nothing is claimed', () => {
   const doc = docOf();
   const root = renderHarnessTiles(doc, {});

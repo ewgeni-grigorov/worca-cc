@@ -263,8 +263,9 @@ model*. Step 1 ([Three ways a model connects](#three-ways-a-model-connects)):
   Codex too.
 - **A sign-in**: a CLI you are signed in to, one tile per harness, each *Ready*
   or why it is not, in short (*Not installed*, *Can't run*, *Not signed in*,
-  *Locked*, else *Not ready*; the full reason is the tile's tooltip). The dialog
-  opens here, on Claude Code.
+  *Locked*, else *Not ready*; the full reason is the tile's tooltip, as is the
+  warning of a ready one, such as a signed-out OpenCode that runs only Zen's free
+  models). The dialog opens here, on Claude Code.
 - **A custom endpoint**: set by env vars, Claude Code only.
 
 **Picking from a provider's list.** For a provider, step 2 is that provider's own
