@@ -225,7 +225,7 @@ export function createQwenNormalizer({ mcpNames = [], cwd = null } = {}) {
     const raw = { ...evt };
     if (typeof raw.session_id === 'string' && raw.session_id) raw.session_id = QWEN_SESSION_PREFIX + raw.session_id;
     if (raw.type === 'assistant' && Array.isArray(raw.message?.content)) raw.message = { ...raw.message, content: raw.message.content.map((b) => claudeBlock(b, mcpNames, cwd)) };
-    const out = claude({ type: raw.type, raw });
+    const out = claude({ type: raw.type, raw }).filter((e) => e.type !== 'thinking'); // Qwen's reasoning stays unlogged
     for (const e of out) if (e.type === 'text' && e.from === 'assistant' && e.parentId === null) texts.push(e.text);
     if (raw.type !== 'result') return out;
     if (raw.is_error) {
