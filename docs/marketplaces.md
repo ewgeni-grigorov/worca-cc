@@ -1,8 +1,8 @@
 # Plugin marketplaces
 
-A marketplace is a git repo, on a host or a local git checkout, with plugin folders laid out the right way. There is no server,
-registry or special software behind it. Worca clones the repo, reads the files and lists what it finds. Nothing in
-it runs until someone installs a plugin from it.
+A marketplace is a git repo, on a host or a local git checkout, with plugin folders laid out the right way. There is
+no server, registry or special software behind it. Worca clones the repo, reads the files and lists what it finds.
+Nothing in it runs until someone installs a plugin from it.
 
 This page covers publishing one. For using marketplaces see [Plugins](plugins.md). For writing a plugin see the
 [authoring guide](../.claude/skills/creating-worca-cc-plugins/SKILL.md).
@@ -38,12 +38,13 @@ The index is optional, and it is the complete plugin list when present:
 
 - `name` is required. `description` is optional. `plugins` is an array of folders relative to the repo root.
 - A folder may sit at any depth. Segments use only letters, digits, `.`, `_` and `-`. An absolute path, `..`, a
-  backslash, a segment that starts with `-` or a trailing `/` is skipped with a warning, and so is a folder with no `worca-cc-plugin.json`.
+  backslash, a segment that starts with `-` or a trailing `/` is skipped with a warning, and so is a folder with no
+  `worca-cc-plugin.json`.
 - A file that is not valid, or has no `name` or `plugins` array, is ignored and Worca falls back to the scan below.
 
 Without the file, Worca scans the repo root and its direct subfolders for a `worca-cc-plugin.json`, so 0 to 1 levels
-deep. The marketplace is then named `owner/repo` for a GitHub repo, the last two path segments of another git URL, or the folder's name for a local
-checkout.
+deep. The marketplace is then named `owner/repo` for a GitHub repo, the last two path segments of another git URL, or
+the folder's name for a local checkout.
 
 Worca's own [`worca-cc-marketplace.json`](../worca-cc-marketplace.json) is a real example.
 
@@ -55,8 +56,9 @@ Models page packages your global models instead. It writes a folder only and can
 
 Then either commit the folder yourself, or let Worca open the pull request: `worca workflow export <id> --format
 plugin --marketplace <id>` (add `--draft` for a draft PR), or the Export dialog. Worca adds `plugins/<name>/` and the
-entry in `worca-cc-marketplace.json` (with no index, `<name>/` at the repo root), on a branch named `worca/plugin/<name>`. It never pushes to the base branch.
-`--dry-run` shows the plan and the PR body and pushes nothing. Find the `<id>` with `worca marketplace list`.
+entry in `worca-cc-marketplace.json` (with no index, `<name>/` at the repo root), on a branch named
+`worca/plugin/<name>`. It never pushes to the base branch. `--dry-run` shows the plan and the PR body and pushes
+nothing. Find the `<id>` with `worca marketplace list`.
 
 That needs:
 
@@ -102,7 +104,8 @@ or Marketplace › **Add marketplace**, then install from the Browse tab or with
 `--marketplace <id>` when two marketplaces list the same name. The consent screen is described in
 [Plugins](plugins.md#what-you-agree-to).
 
-`worca marketplace remove <id>` removes the listing. Installed plugins keep working, and `worca plugin update` still updates them.
+`worca marketplace remove <id>` removes the listing. Installed plugins keep working, and `worca plugin update` still
+updates them.
 
 To replace the built-in marketplace for a team, set `WORCA_BUILTIN_MARKETPLACE` to your repo's URL. See
 [The built-in marketplace](plugins.md#the-built-in-marketplace).
