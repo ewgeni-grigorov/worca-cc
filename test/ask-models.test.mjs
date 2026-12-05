@@ -313,9 +313,9 @@ const signInOf = async (deps, id) => (await createAskModels({ pluginModels: () =
 
 test('signInMessage names the Providers row: OpenRouter for a model on openrouter.ai, else the bridged provider\'s row', async () => {
   const listModels = () => [needsKey('or-m'), needsKey('cp-m', { bridged: 'copilot', signInReason: 'not_signed_in' })];
-  assert.equal(await signInOf({ listModels, isOpenRouterModel: () => true }, 'or-m'), 'No API key for OpenRouter — Models › Providers › OpenRouter.');
-  assert.equal(await signInOf({ listModels, isOpenRouterModel: () => false }, 'or-m'), 'No API key for OpenAI-compatible — Models › Providers › OpenAI-compatible.');
-  assert.equal(await signInOf({ listModels, isOpenRouterModel: () => false }, 'cp-m'), 'Not signed in to GitHub Copilot — Models › Providers › GitHub Copilot.');
+  assert.equal(await signInOf({ listModels, isOpenRouterModel: () => true }, 'or-m'), 'No API key for OpenRouter: Models › Providers › OpenRouter.');
+  assert.equal(await signInOf({ listModels, isOpenRouterModel: () => false }, 'or-m'), 'No API key for OpenAI-compatible: Models › Providers › OpenAI-compatible.');
+  assert.equal(await signInOf({ listModels, isOpenRouterModel: () => false }, 'cp-m'), 'Not signed in to GitHub Copilot: Models › Providers › GitHub Copilot.');
 });
 
 test('signInMessage: the default reader finds an OpenRouter model by its catalogue entry\'s openrouter.ai base URL', async () => {
@@ -328,10 +328,34 @@ test('signInMessage: the default reader finds an OpenRouter model by its catalog
       { id: 'oa-m', label: 'OA', upstream: { provider: 'openai', api: 'openai-chat', model: 'gpt-5', baseUrl: 'https://api.openai.com/v1' } },
     ] }));
     const listModels = () => [needsKey('or-m'), needsKey('oa-m')];
-    assert.equal(await signInOf({ listModels }, 'or-m'), 'No API key for OpenRouter — Models › Providers › OpenRouter.');
-    assert.equal(await signInOf({ listModels }, 'oa-m'), 'No API key for OpenAI-compatible — Models › Providers › OpenAI-compatible.');
+    assert.equal(await signInOf({ listModels }, 'or-m'), 'No API key for OpenRouter: Models › Providers › OpenRouter.');
+    assert.equal(await signInOf({ listModels }, 'oa-m'), 'No API key for OpenAI-compatible: Models › Providers › OpenAI-compatible.');
   } finally {
     if (prevAllow === undefined) delete process.env.WORCA_TEST_ALLOW_HOME_FALLBACK; else process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = prevAllow;
     await rm(join(sandboxHome, '.worca-cc', 'settings.json'), { force: true });
   }
+});
+
+// A model its engine's chat descriptor rules out (OpenCode Zen's free models) is not a row a chat can take, but the
+// picker shows it greyed out with the reason (`unavailable`), so the model the Models page lists is not just missing.
+const ZEN_ROW = { id: 'opencode/deepseek-v4.1-flash-free', label: 'deepseek-v4.1-flash-free (OpenCode)', efforts: [], custom: 'global', hasEnv: false, engine: 'opencode' };
+const zenCatalog = (rows, deps = {}) => createAskModels({
+  listModels: async () => [...FAKE, ...rows], pluginModels: () => PLUGIN_MODELS, secretStatus: (name) => SECRET_STATUS[name] || [],
+  askPrefs: () => ({ engine: 'claude', slots: {} }), opencodeAvailable: () => true, notInstalled: () => null, ...deps,
+});
+
+test('askCatalog: an OpenCode Zen model is unavailable with the reason, never a row; a chat cannot take it', async () => {
+  const m = zenCatalog([ZEN_ROW]);
+  const cat = await m.askCatalog();
+  assert.equal(cat.models.some((x) => x.id === ZEN_ROW.id), false, 'not a row a chat can take');
+  assert.equal(cat.defaults.opencode, null, 'never a default');
+  assert.deepEqual(cat.unavailable, [{ id: ZEN_ROW.id, label: ZEN_ROW.label, engine: 'opencode',
+    reason: "OpenCode Zen's free models refuse a request without the shell, and a chat has none", short: "Needs a shell tool, which a chat doesn't have" }]);
+  assert.deepEqual(await m.validateModelEffort(ZEN_ROW.id, 'medium', { engine: 'opencode' }), { ok: false, error: `unknown model "${ZEN_ROW.id}"` });
+});
+
+test('askCatalog: no unavailable field without such a model, nor when its engine cannot run a chat at all', async () => {
+  assert.equal('unavailable' in await zenCatalog([]).askCatalog(), false, "today's payload");
+  assert.equal('unavailable' in await zenCatalog([ZEN_ROW], { opencodeAvailable: () => false }).askCatalog(), false);
+  assert.equal('unavailable' in await zenCatalog([{ ...ZEN_ROW, hidden: true }]).askCatalog(), false, 'a hidden row stays hidden');
 });

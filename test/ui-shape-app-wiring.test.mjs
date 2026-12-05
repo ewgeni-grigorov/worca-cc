@@ -14,6 +14,7 @@ import { gateStop, planStop } from '../src/shared/shape/run-stops.mjs';
 import { storyHead } from '../src/shared/shape/story.mjs';
 import { GUIDE_CHECK_LABELS } from '../src/shared/prompt-check/assessment.mjs';
 import { useSharedApp } from './helpers/shared-app-boot.mjs';
+import { useAppTimers } from './helpers/app-timers.mjs';
 import { detailOn, openDetail, ROW, DETAIL } from './helpers/history-detail-boot.mjs';
 
 const click = (ctx, el) => el.dispatchEvent(new ctx.window.Event('click', { bubbles: true }));
@@ -1811,4 +1812,178 @@ test('s12 (D17) app wiring: every paintAwayAnswers call passes criteria in place
   const start = src.indexOf(def);
   const body = src.slice(start, src.indexOf('\n}\n', start));
   assert.match(body, /askShort\(d, \{[^}]*\bcriteria\b/, 'and hands it to askShort');
+});
+
+// ---- one refresh per burst of shape-feature frames ----------------------------------------------------------------
+
+test('W1: the shape-feature handler keeps its held-stop bookkeeping immediate and hands the GETs to the burst pass', () => {
+  const src = readFileSync(new URL('../ui/public/app.js', import.meta.url), 'utf8');
+  const block = (from) => { const i = src.indexOf(from); assert.ok(i > 0, from); return src.slice(i, src.indexOf('\n  }\n', i)); };
+  const h = block("if (msg.type === 'shape-feature') {");
+  assert.match(h, /shapeFeatureBurst\.add\(msg\.id\)/);
+  const at = (needle) => h.indexOf(needle);
+  assert.ok(at('openStopsHeld(') < at('SLICE_INFO.clear()') && at('openResumesOf(') < at('SLICE_INFO.clear()'));
+  assert.ok(at('SLICE_INFO.clear()') < at('repaintHeldStops('));
+  for (const call of ['refreshShapeFeatures(', 'refreshGroupFeatureLock(', 'loadRunGroups(', 'refreshShaperCards(']) {
+    assert.ok(!h.includes(call), `the handler itself does not call ${call}`);
+  }
+  const i = src.indexOf('function shapeFeaturePass(');
+  const pass = src.slice(i, src.indexOf('\n}\n', i));
+  for (const call of ['refreshShapeFeatures(id)', 'refreshGroupFeatureLock(id)', 'loadRunGroups(', 'refreshShaperCards(']) {
+    assert.ok(pass.includes(call), `the pass calls ${call}`);
+  }
+  assert.match(pass, /ids === null\) \{ refreshShapeFeatures\(\);/);
+  assert.match(block("if (msg.type === 'schedules-changed') {"), /refreshShapeFeatures\(\);/);
+  const gathered = [
+    ["if (msg.type === 'round-changed') {", /gatherShaperCards\(\)/],
+    ["if (msg.type === 'run-groups-changed')", /gatherRunGroups\(\)/],
+    ["if (msg.type === 'pipelines-changed') {", /gatherRunGroups\(\)/],
+    ["if (msg.type === 'schedules-changed') {", /gatherRunGroups\(\)[\s\S]*gatherShaperCards\(\)/],
+    ["if (msg.type === 'shape-prototype')", /gatherShaperCards\(msg\.pipelineId\)/],
+    ["if (msg.type === 'shape-care-saved')", /gatherShaperCards\(msg\.pipelineId\)/],
+  ];
+  for (const [from, want] of gathered) {
+    const i0 = src.indexOf(from); assert.ok(i0 > 0, from);
+    const end = from.endsWith('{') ? src.indexOf('\n    return;\n  }', i0) : src.indexOf('\n', i0);
+    const b = src.slice(i0, end);
+    assert.match(b, want, from);
+    for (const call of ['loadRunGroups(', 'refreshShaperCards(', 'refreshShaperCardsOf(']) assert.ok(!b.includes(call), `${from} does not call ${call}`);
+  }
+  const hello = src.slice(src.indexOf('function onHello('), src.indexOf('function onHello(') + 12000);
+  assert.ok(hello.includes('loadRunGroups('), 'onHello stays immediate');
+});
+
+test('W2: three frames back to back (A, A, B) give one GET per feature and one card GET', async () => {
+  const server = featureServer(); server.features.set('A', FEATURE('A')); server.features.set('B', FEATURE('B'));
+  const cardGets = [];
+  const base = server.fetchHandler;
+  server.fetchHandler = (url, opts) => {
+    if (url === '/api/shape/pipelines/p1/card') { cardGets.push(url); return res(200, { pipelineId: 'p1', log: [], feature: FEATURE('A') }); }
+    return base(url, opts);
+  };
+  const { ctx, seam, host } = await bootFeature({ server });
+  seam.mount(host(), 'A'); seam.mount(host(), 'B');
+  seam.shaperCard('p1', () => {});
+  await ctx.settle(5);
+  server.gets.length = 0; cardGets.length = 0;
+  ctx.dispatch({ type: 'shape-feature', id: 'A' });
+  ctx.dispatch({ type: 'shape-feature', id: 'A' });
+  ctx.dispatch({ type: 'shape-feature', id: 'B' });
+  await ctx.settle(5);
+  assert.deepEqual(server.gets.sort(), ['A', 'B']);
+  assert.equal(cardGets.length, 1);
+});
+
+test('a card:null answer is a miss: never re-read; a burst of frames sends at most one request and one follow-up', async () => {
+  const gets = [];
+  const ctx = await bootApp({ fetchHandler: (url) => {
+    if (url === '/api/shape/pipelines/p-plain-null/card') { gets.push(url); return res(200, { card: null }); }
+    if (url === '/api/shape/pipelines/p-burst/card') { gets.push(url); return res(200, { pipelineId: 'p-burst', log: [] }); }
+    return null;
+  } });
+  ctx.wsBox.ws.dispatch('open', {});
+  ctx.window.__shapeFeature.shaperCard('p-plain-null');
+  await ctx.settle(5);
+  ctx.dispatch({ type: 'shape-feature', id: 'f' });
+  ctx.dispatch({ type: 'schedules-changed' });
+  await ctx.settle(5);
+  assert.equal(gets.filter((u) => u.includes('p-plain-null')).length, 1, 'an empty 200 is a miss, like a 404');
+  ctx.window.__shapeFeature.shaperCard('p-burst');
+  await ctx.settle(5);
+  const before = gets.filter((u) => u.includes('p-burst')).length;
+  ctx.dispatch({ type: 'shape-feature', id: 'f' });
+  ctx.dispatch({ type: 'shape-feature', id: 'f' });
+  ctx.dispatch({ type: 'schedules-changed' });
+  await ctx.settle(8);
+  assert.ok(gets.filter((u) => u.includes('p-burst')).length - before <= 2, 'a request in flight plus at most one follow-up for the whole burst');
+});
+
+test('a burst of frames sends exactly one run-groups GET and one card GET; a burst during the flight adds exactly one follow-up', async () => {
+  let groupGets = 0; let cardGets = 0; let release = null; let hold = false;
+  const ctx = await bootApp({ fetchHandler: (url) => {
+    if (url === '/api/shape/pipelines/p-flight/card') { cardGets += 1; return res(200, { pipelineId: 'p-flight', log: [] }); }
+    if (url.startsWith('/api/run-groups')) {
+      groupGets += 1;
+      if (hold && groupGets === 1) return new Promise((resolve) => { release = () => resolve(res(200, { groups: [] })); });
+    }
+    return null;
+  } });
+  ctx.wsBox.ws.dispatch('open', {});
+  ctx.window.__shapeFeature.shaperCard('p-flight');
+  await ctx.settle(5);
+  groupGets = 0; cardGets = 0; hold = true;
+  const burst = () => {
+    // `shape-feature` is left out on purpose: the spread test below covers it.
+    for (const msg of [{ type: 'schedules-changed' }, { type: 'round-changed', origin: 'p-flight' },
+      { type: 'pipelines-changed' }, { type: 'pipelines-changed' }]) ctx.dispatch(msg);
+  };
+  burst();
+  await ctx.settle(5);
+  assert.equal(groupGets, 1, 'one run groups request for the whole burst (the first answer is held)');
+  assert.equal(cardGets, 1, 'one card GET for the mounted card');
+  burst();
+  await ctx.settle(5);
+  assert.equal(groupGets, 1, 'a burst during the flight waits for it');
+  release();
+  await ctx.settle(8);
+  assert.equal(groupGets, 2, 'exactly one follow-up after the flight');
+});
+
+// ---- one gathered refresh at a run finish ----
+
+async function gatherBoot() {
+  const c = { groups: 0, cards: 0 };
+  const ctx = await bootApp({ fetchHandler: (url) => {
+    if (url === '/api/shape/pipelines/p-flight/card') { c.cards += 1; return res(200, { pipelineId: 'p-flight', log: [] }); }
+    if (url.startsWith('/api/run-groups')) { c.groups += 1; return res(200, { groups: [] }); }
+    return null;
+  } });
+  ctx.wsBox.ws.dispatch('open', {});
+  ctx.window.__shapeFeature.shaperCard('p-flight');
+  await ctx.settle(5);
+  c.groups = 0; c.cards = 0;
+  ctx.window.__shapeFeatureBurstMs = undefined;
+  return { ctx, c };
+}
+
+test('frames spread over 500 ms at a run finish give one run-groups GET and one card GET', async (t) => {
+  const { ctx, c } = await gatherBoot();
+  const timers = useAppTimers(t);
+  try {
+    for (const msg of [{ type: 'pipelines-changed' }, { type: 'schedules-changed' }, { type: 'run-groups-changed' },
+      { type: 'round-changed', origin: 'p-flight' }, { type: 'shape-feature', id: 'f' }]) {
+      ctx.dispatch(msg); await timers.advance(120);
+    }
+    await timers.advance(129);
+    assert.deepEqual([c.groups, c.cards], [0, 0]);
+    await timers.advance(1);
+    assert.deepEqual([c.groups, c.cards], [1, 1]);
+    await timers.advance(2000);
+    assert.deepEqual([c.groups, c.cards], [1, 1]);
+  } finally { t.mock.timers.reset(); }
+});
+
+test('a steady stream longer than the cap still refreshes', async (t) => {
+  const { ctx, c } = await gatherBoot();
+  const timers = useAppTimers(t);
+  try {
+    for (let i = 0; i < 12; i++) { ctx.dispatch({ type: 'run-groups-changed' }); await timers.advance(200); }
+    assert.ok(c.groups >= 2, `groups GETs ${c.groups}`);
+  } finally { t.mock.timers.reset(); }
+});
+
+test('a direct call still fetches at once while a gathered frame waits', async (t) => {
+  const { ctx, c } = await gatherBoot();
+  const timers = useAppTimers(t);
+  try {
+    ctx.dispatch({ type: 'run-groups-changed' });
+    await timers.settle();
+    assert.equal(c.groups, 0);
+    ctx.window.location.hash = '#runs';
+    ctx.dispatch({ type: 'hello', runs: [], features: {} });   // onHello reloads the groups directly in the Runs view
+    await timers.settle();
+    assert.equal(c.groups, 1);
+    await timers.advance(1300);
+    assert.ok(c.groups <= 2);
+  } finally { t.mock.timers.reset(); }
 });

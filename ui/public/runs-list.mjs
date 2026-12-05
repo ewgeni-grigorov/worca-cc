@@ -224,6 +224,8 @@ export function rowMenuPrs(row) {
 const prNeedsOf = (x) => !!(x && typeof x === 'object')
   && finishedNeedsYou({ pr: x.pr && typeof x.pr === 'object' ? x.pr : null, watch: x.watch || null, memberPrs: memberPrsOf(x),
     prDeduped: !!x.prDeduped,
+    // A refused merge back (run-model notMergedBackOf): a raw History row and histRun carry the same three keys.
+    sameAsSource: x.sameAsSource === true, sourceBranch: x.sourceBranch || null, mergeBack: x.mergeBack || null,
     // D8: a round never needs you through its PR (a raw History row names its marker `roundOf`, a model run `round`).
     round: x.round || x.roundOf || (x.branch && typeof x.branch === 'object' ? x.branch.roundOf : null) || null });
 
@@ -298,11 +300,11 @@ export function needsYouItems({ live = [], history = [], groups = [] } = {}) {
     return m && FIXING_ROUND.has(String(x.status || '').toLowerCase()) ? String(m.pipelineId) : '';
   }).filter(Boolean));
   const hist = history.filter((p) => p && !pids.has(p.id) && !held.has(String(p.id))
-    && needsYou({ kind: 'hist', status: p.status, prNeeds: prNeedsOf(p) && !fixing.has(String(p.id)) }));
+    && needsYou({ kind: 'hist', status: p.status, prNeeds: prNeedsOf(p.run || p) && !fixing.has(String(p.id)) }));
   return {
     live: live.filter((r) => r && !held.has(String(r.pipelineId || '')) && needsYou({ kind: 'live', status: r.status, ask: !!r.ask, unread: !!r.unread })),
     // D8: a History row needs you through its PR only when done (a paused one for its pause); one item per open PR.
-    history: dedupeByPr(hist, { prOnly: (p) => String(p.status || '').toLowerCase() === 'done',
+    history: dedupeByPr(hist, { urls: (p) => prUrlsOf(p.run || p), prOnly: (p) => String(p.status || '').toLowerCase() === 'done',
       at: (p) => (Number.isFinite(stampMs(p.mtime)) ? stampMs(p.mtime) : stampMs(p.startedAt)) }).kept,
   };
 }
@@ -559,7 +561,7 @@ function needsWhy(row) {
   const who = `Run ${mb.position || members.indexOf(mb) + 1}`;   // the member's own position: a planning run does not shift it
   // The round count says the base keeps moving (mock: "Run 3 needs you · Conflicts · 7 rounds").
   const rounds = mb.rounds && mb.rounds.length ? `${mb.rounds.length} ${mb.rounds.length === 1 ? 'round' : 'rounds'}` : '';
-  if (m.prNeeds) return and(`${who} needs you`, m.pr && m.pr.needsYou ? m.pr.word : 'Watch stopped', rounds);
+  if (m.prNeeds) return and(`${who} needs you`, m.notMergedBack ? 'Not merged back' : m.pr && m.pr.needsYou ? m.pr.word : 'Watch stopped', rounds);
   if (m.state === 'needs-you') return `${who} needs you`;
   if (m.state === 'paused') return and(`${who} paused`, PAUSE_WORDS[mb.run && mb.run.pauseReason] || '');
   return m.state === 'failed' ? `${who} failed` : '';
@@ -577,7 +579,7 @@ export function listLine(row, { section = '', time = '' } = {}) {
     const p = posOf(m);
     // D5: a member's live fix round names itself: "Run 3 · Round 9 · merge dev in".
     const rd = m.current && m.current.state === 'working' ? m.current.round : null;
-    const stage = rd ? and(`Round ${rd.n}`, rd.by === 'watch' ? rd.request : '') : m.current ? STAGED(m.current) : '';
+    const stage = rd ? and(`Round ${rd.n}`, rd.by === 'watch' || rd.by === 'resolve' ? rd.request : '') : m.current ? STAGED(m.current) : '';
     // Slice 7 (D11): a marked working feature names its run, its stage and what the run does; a live fix round wins.
     const fw = rd ? null : featureWorkOf(row);
     const runStage = fw ? fw.work.featureLine : and(p, stage);
@@ -617,6 +619,8 @@ export function listLine(row, { section = '', time = '' } = {}) {
   }
   // R-po-4: a planning run's open step, before its feature exists, is said as a feature row says it, in every section.
   if (isYourTurn(row.next)) return and(row.next.title, time, row.groupName);
+  // A refused merge back has no chip: its line says it.
+  if (m.notMergedBack) return section === 'needs' ? m.line : and(m.line, time);
   // A finished run raised to Needs you by its PR (D31): its chip says what is wrong, so the line never repeats it.
   if (m.prNeeds) return section === 'needs' ? 'In review' : and('In review', time);
   const w = STAGED(m);
@@ -719,6 +723,7 @@ export function groupRow(g, { now = Date.now() } = {}) {
     planning, ...(checks ? { checks } : {}),
     // D2 (D1): a Shaper small-runs feature (the server's marker) says its cost on the row; every other group keeps dev's keys.
     ...(g.smallRuns ? { smallRuns: true } : {}),
+    ...(g.noCriteria ? { noCriteria: true } : {}),
     // Slice 7 (D11): the flag on in a marked feature (app.js runsGroupItem): its working words, in the reader's wording.
     ...(g.working ? { working: true, plain: !!g.plain } : {}),
     // One next step (R-po-5): the feature's step in the reader's wording; a step that waits on the person needs you.
@@ -740,8 +745,11 @@ export function roundOutcomeWords(round) {
   if (o && o.kind === 'ended') return `PR ${o.reason || 'ended'}`;
   return ROUND_STATUS_WORD[String((round && round.status) || '').toLowerCase()] || 'running';
 }
-/** D7: a round's request and outcome, "merge dev in · pushed 3e4f5a6" (the stack's sub-list names its round apart). */
-export const roundWords = (round) => and(String((round && round.request) || ''), roundOutcomeWords(round));
+/** D7: a round's request and outcome, "merge dev in · pushed 3e4f5a6" (the stack's sub-list names its round apart). A
+ *  round whose merge back into its feature was refused (run-model notMergedBack) says that first, never "done": its
+ *  request is a person's whole prompt, which the line cuts. */
+export const roundWords = (round) => (round && round.notMergedBack ? and('not merged back', String(round.request || ''))
+  : and(String((round && round.request) || ''), roundOutcomeWords(round)));
 /** D6 / D7: a round's line, "Round 8 · merge dev in · pushed 3e4f5a6 · Thu"; a live round names no time. */
 export function roundLine(round, now) {
   const live = LIVE_ROUND.has(String((round && round.status) || '').toLowerCase()) && !(round && round.outcome);
@@ -795,7 +803,7 @@ function foldRounds({ all, rows0, groups, pass, raw, view, archivedIds, now }) {
       archivedOrigin.add(o);
     }
     const rd = { n: r.roundOf.round, pipelineId: r.pipelineId, runId: r.runId, href: r.href, status: r.status, state: r.model.state,
-      request: String(r.roundOf.request || ''), outcome: r.roundOf.outcome || null,
+      request: String(r.roundOf.request || ''), outcome: r.roundOf.outcome || null, notMergedBack: r.model.notMergedBack || null,
       activityMs: Number.isFinite(r.activityMs) ? r.activityMs : r.sortMs, needs: !!r.needs, needsIcon: r.needsIcon || (r.needs ? r.icon : '') || '',
       live: LIVE_ROUND.has(r.status) };
     rd.line = roundLine(rd, now);
