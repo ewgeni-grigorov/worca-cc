@@ -71,3 +71,119 @@ export function dropEmptyIssueRefs(text) {
   const kept = lines.filter((l) => !EMPTY_ISSUE_LINE.test(l));
   return kept.length === lines.length ? kept.join('\n') : kept.join('\n').replace(/\n{3,}/g, '\n\n');
 }
+
+const ISSUE_LEAD = /^([ \t]*(?:[-*][ \t]+)?)(close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)([ \t]*:)?/i;
+
+/** The template with its first empty issue reference filled with `ref` (`#12` or `owner/repo#12`), keeping the
+ *  keyword; unchanged when `ref` is empty or the template has none (pure). */
+export function fillIssueRef(template, ref) {
+  if (!ref) return template;
+  const lines = String(template ?? '').split('\n');
+  const i = lines.findIndex((l) => EMPTY_ISSUE_LINE.test(l));
+  if (i < 0) return template;
+  const [, lead, kw, colon] = ISSUE_LEAD.exec(lines[i]);
+  lines[i] = `${lead}${kw}${colon || ''} ${ref}`;
+  return lines.join('\n');
+}
+
+// ── Enforcing the template's fixed parts on the model's draft ──────────────────
+// The prompt asks the model to keep the checklist and boilerplate; these pure helpers make sure of it.
+
+const HEADING = /^#{1,6}[ \t]+(.+?)[ \t#]*$/;
+const FENCE = /^[ \t]*(`{3,}|~{3,})/;
+const CHECK_ITEM = /^([ \t]*[-*][ \t]+)\[([ xX])\][ \t]+(.*)$/;
+const WORD_MATCH = 0.6;   // share of a template text's words the draft must keep to count as the same text
+const FIXED_MIN_WORDS = 12;   // shorter text is a placeholder or a hint the model replaces, not boilerplate
+
+/** `text` as { pre: lines before the first heading, sections: [{ key, heading, body: lines }] }; a `#` line inside
+ *  a code fence is not a heading. */
+function splitSections(text) {
+  const pre = [];
+  const sections = [];
+  let fence = null;
+  for (const line of String(text ?? '').split('\n')) {
+    const f = FENCE.exec(line);
+    if (f) fence = fence ? (f[1][0] === fence[0] && f[1].length >= fence.length ? null : fence) : f[1];
+    const h = !fence && !f ? HEADING.exec(line) : null;
+    if (h) sections.push({ key: h[1].trim().toLowerCase(), heading: line, body: [] });
+    else (sections.length ? sections[sections.length - 1].body : pre).push(line);
+  }
+  return { pre, sections };
+}
+
+const joinSections = ({ pre, sections }) => [...pre, ...sections.flatMap((s) => [s.heading, ...s.body])].join('\n');
+const normItem = (t) => t.toLowerCase().replace(/[`*_]/g, '').replace(/\s+/g, ' ').trim();
+const words = (t) => new Set(String(t).toLowerCase().match(/[a-z0-9]{4,}/g) || []);
+/** The share of `tpl`'s words that `text` keeps (0 when `tpl` has none). */
+function kept(tpl, text) {
+  const want = words(tpl);
+  if (!want.size) return 0;
+  const have = words(text);
+  let n = 0;
+  for (const w of want) if (have.has(w)) n++;
+  return n / want.size;
+}
+
+/** Fixed text: a section of FIXED_MIN_WORDS words or more, with no placeholder, guidance comment, empty issue
+ *  reference or checklist. */
+function isFixed(body) {
+  const t = body.join('\n');
+  return words(t).size >= FIXED_MIN_WORDS && !t.includes('<!--')
+    && !body.some((l) => CHECK_ITEM.test(l) || EMPTY_ISSUE_LINE.test(l) || /^[ \t]*[-*][ \t]*$/.test(l));
+}
+
+/** A template section's body as inserted when the draft dropped it: no guidance comments, no empty references. */
+function insertedBody(body) {
+  return dropEmptyIssueRefs(body.join('\n').replace(/<!--[\s\S]*?-->/g, '')).replace(/\n{3,}/g, '\n\n').split('\n');
+}
+
+/** `body` with its checklist replaced by the template's items, in the template's order, each keeping the draft's
+ *  tick when the draft has it (by text, else by most words kept); invented items are dropped. */
+function enforceChecklist(body, items) {
+  const drafted = body.map((l, i) => ({ i, m: CHECK_ITEM.exec(l) })).filter((d) => d.m);
+  const unused = new Set(drafted);
+  const ticked = items.map((it) => {
+    let hit = drafted.find((d) => unused.has(d) && normItem(d.m[3]) === normItem(it.text));
+    if (!hit) {
+      const best = [...unused].map((d) => ({ d, k: kept(it.text, d.m[3]) })).sort((a, b) => b.k - a.k)[0];
+      if (best && best.k >= WORD_MATCH) hit = best.d;
+    }
+    if (hit) unused.delete(hit);
+    return `${it.lead}[${hit && hit.m[2] !== ' ' ? 'x' : ' '}] ${it.text}`;
+  });
+  if (!drafted.length) {
+    let end = body.length;
+    while (end > 0 && !body[end - 1].trim()) end--;
+    return [...body.slice(0, end), ...ticked, ...body.slice(end)];
+  }
+  const out = body.filter((_, i) => !drafted.some((d) => d.i === i));
+  out.splice(drafted[0].i, 0, ...ticked);
+  return out;
+}
+
+/**
+ * The model's `text` held to `template` (pure): every template section is present (a dropped one comes back where
+ * the template has it, without its guidance comments), each template checklist is exactly the template's items with
+ * the draft's ticks, and fixed text the draft kept (contributor terms, say) is restored verbatim. A section the
+ * model filled in with its own words is left alone. No template: `text` unchanged.
+ */
+export function enforceTemplate(text, template) {
+  if (!template) return text;
+  const tpl = splitSections(template);
+  const out = splitSections(text);
+  const byKey = new Map(out.sections.map((s) => [s.key, s]));
+  let at = 0;   // where the next missing section goes: after the last template section found so far
+  for (const t of tpl.sections) {
+    let s = byKey.get(t.key);
+    if (!s) {
+      s = { key: t.key, heading: t.heading, body: insertedBody(t.body) };
+      out.sections.splice(at, 0, s);
+      byKey.set(t.key, s);
+    }
+    at = out.sections.indexOf(s) + 1;
+    const items = t.body.map((l) => CHECK_ITEM.exec(l)).filter(Boolean).map((m) => ({ lead: m[1], text: m[3] }));
+    if (items.length) s.body = enforceChecklist(s.body, items);
+    else if (isFixed(t.body) && kept(t.body.join('\n'), s.body.join('\n')) >= WORD_MATCH) s.body = [...t.body];
+  }
+  return joinSections(out);
+}

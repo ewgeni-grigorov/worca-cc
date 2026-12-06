@@ -960,6 +960,34 @@ test('POST /api/pr/describe fills in the repo\'s PR template, read from git at t
   }
 });
 
+test('POST /api/pr/describe fills the template\'s issue line with the run\'s issue, as the base repo names it', async () => {
+  const id = await seedIssueRun({ feature: 'worca-cc/describe-issue' });
+  const gitIn = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: betaRepo, stdio: 'ignore' });
+  try {
+    gitIn('init', '-q', '-b', 'main');
+    await mkdir(join(betaRepo, '.github'), { recursive: true });
+    await writeFile(join(betaRepo, '.github', 'pull_request_template.md'), '## What and why\n\nCloses #\n\n- [ ] Tests\n');
+    gitIn('add', '.github');
+    gitIn('commit', '-q', '-m', 'tpl');
+    stubForkRepo([]);
+    const seen = [];
+    prDesc.setRunClaude(async (o) => { seen.push(o); return { text: '## What and why\nDoes x.\n\n- [ ] Tests' }; });
+    await postDescribe({ projectKey: betaKey, id, baseBranch: 'main' });
+    assert.match(seen[0].prompt, /\nCloses #42\n/, 'no base remote named: the default (upstream = up/repo, the issue\'s repo)');
+    await postDescribe({ projectKey: betaKey, id, baseBranch: 'main', baseRemote: 'origin' });
+    assert.match(seen[1].prompt, /\nCloses up\/repo#42\n/, 'a PR to the fork names the issue\'s repo');
+    await postDescribe({ projectKey: betaKey, id, baseBranch: 'main', forge: 'azure' });
+    assert.doesNotMatch(seen[2].prompt, /Closes up|Closes #42/, 'a GitHub issue is not closed from another host');
+    await postDescribe({ projectKey: betaKey, id: betaId, baseBranch: 'main' });
+    assert.match(seen[3].prompt, /\nCloses #\n/, 'a run with no issue keeps the empty line for the model');
+    const bad = await postDescribe({ projectKey: betaKey, id, baseRemote: '-x' });
+    assert.equal(bad.status, 400);
+  } finally {
+    await rm(join(betaRepo, '.git'), { recursive: true, force: true });
+    await rm(join(betaRepo, '.github'), { recursive: true, force: true });
+  }
+});
+
 test('POST /api/pr/describe: 400 without id or with a bad baseBranch, 404 for an unknown run — the model never runs', async () => {
   let calls = 0;
   prDesc.setRunClaude(async () => { calls++; return { text: 'x' }; });

@@ -1,7 +1,9 @@
-// test/pr-template.test.mjs — the repo's PR template: lookup per forge, size cap, empty `Closes #` handling.
+// test/pr-template.test.mjs — the repo's PR template: lookup per forge, size cap, `Closes #` handling, fixed parts kept.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findPrTemplate, templateDirs, capTemplate, dropEmptyIssueRefs, PR_TEMPLATE_CAP } from '../src/core/pr-template.mjs';
+import {
+  findPrTemplate, templateDirs, capTemplate, dropEmptyIssueRefs, fillIssueRef, enforceTemplate, PR_TEMPLATE_CAP,
+} from '../src/core/pr-template.mjs';
 
 // A fake git over { ref: { path: text } }: ls-tree lists one directory level, show reads a blob.
 function fakeGit(tree) {
@@ -62,4 +64,52 @@ test('dropEmptyIssueRefs: removes the bare placeholder, keeps a filled reference
 
 test('capTemplate: hard-cuts a long template with no late line break', () => {
   assert.equal(capTemplate('x'.repeat(9000)).length, PR_TEMPLATE_CAP);
+});
+
+test('fillIssueRef: the first empty reference takes the issue, keeping its keyword; none given changes nothing', () => {
+  const tpl = '## What and why\n<!-- hint -->\nCloses #\n\n- Refs:\n';
+  assert.equal(fillIssueRef(tpl, '#42'), '## What and why\n<!-- hint -->\nCloses #42\n\n- Refs:\n');
+  assert.equal(fillIssueRef('  - fixes #  <!-- n -->\n', 'up/repo#7'), '  - fixes up/repo#7\n');
+  assert.equal(fillIssueRef(tpl, null), tpl);
+  assert.equal(fillIssueRef('Closes #12\n', '#42'), 'Closes #12\n', 'a filled reference is not an empty one');
+});
+
+const TPL = [
+  '<!-- PRs target dev -->', '', '## What and why', '<!-- what -->', '', 'Closes #', '',
+  '## Checklist', '- [ ] Base branch is `dev`', '- [ ] Tests pass', '- [ ] Docs updated', '',
+  '## Contributor terms', '', 'By opening this pull request, you accept the DCO for this contribution, confirm your right to submit it under the license, and take responsibility for it.', '',
+].join('\n');
+
+test('enforceTemplate: the checklist is the template\'s, in its order, keeping only the ticks', () => {
+  const out = enforceTemplate([
+    '## What and why', 'Does x.', '', '## Checklist', '- [x] Docs updated', '- [X] Base branch is `dev`',
+    '- [x] Code reviewed', 'A note.', '', '## Contributor terms', '',
+    'By opening this pull request, you accept the DCO for this contribution, confirm your right to submit it under the license, and take responsibility for it.',
+  ].join('\n'), TPL);
+  assert.match(out, /## Checklist\n- \[x\] Base branch is `dev`\n- \[ \] Tests pass\n- \[x\] Docs updated\nA note\./);
+  assert.doesNotMatch(out, /Code reviewed/, 'an invented item is dropped');
+});
+
+test('enforceTemplate: a lightly reworded item keeps its tick under the template\'s wording', () => {
+  const out = enforceTemplate('## Checklist\n- [x] Base branch is dev\n- [ ] Tests pass\n- [ ] Docs updated\n', TPL);
+  assert.match(out, /- \[x\] Base branch is `dev`/);
+});
+
+test('enforceTemplate: fixed text is restored verbatim; a missing section comes back in place', () => {
+  const out = enforceTemplate([
+    '## What and why', 'Does x.', '', '## Contributor terms', '',
+    'By opening this PR you accept the DCO for your contribution, confirm the right to submit it under the license, and take responsibility.',
+  ].join('\n'), TPL);
+  assert.match(out, /## Contributor terms\n\nBy opening this pull request, you accept the DCO for this contribution, confirm your right to submit it under the license, and take responsibility for it\.\n?$/);
+  assert.match(out, /Does x\.\n\n## Checklist\n- \[ \] Base branch is `dev`\n- \[ \] Tests pass\n- \[ \] Docs updated\n\n## Contributor terms/);
+  assert.doesNotMatch(out, /Closes #\s*$/m, 'an inserted section never brings an empty reference');
+});
+
+test('enforceTemplate: a section the model filled in is left alone; headings inside a code fence are not sections', () => {
+  const tpl = '## Description\nPlease describe the change.\n\n## Checklist\n- [ ] Tests\n';
+  const body = '## Description\nAdds retries to the client.\n\n```md\n## Checklist\n- [x] fake\n```\n\n## Checklist\n- [x] Tests\n';
+  assert.equal(enforceTemplate(body, tpl), body);
+  assert.equal(enforceTemplate('x', null), 'x');
+  const tbd = '## Notes\nTBD\n';
+  assert.equal(enforceTemplate('## Notes\nNone.\n', tbd), '## Notes\nNone.\n', 'a short placeholder is not fixed text');
 });
