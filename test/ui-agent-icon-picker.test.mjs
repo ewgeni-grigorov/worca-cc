@@ -21,7 +21,8 @@ const AGENTS = [
   { key: 'coder2', displayName: 'Coder twin', origin: 'builtin', icon: '<circle cx="12" cy="12" r="5"/>' },
   { key: 'mine', displayName: 'Mine', origin: 'user', icon: '<path d="M1 1"/>' },
 ];
-const PNG_URL = (() => {
+/** A structurally valid PNG of the given size; `idat` pads it, `animated` adds an acTL before the data. */
+function pngOf({ width = 1, height = 1, idat = 3, animated = false } = {}) {
   const chunk = (type, data) => {
     const out = new Uint8Array(12 + data.length);
     new DataView(out.buffer).setUint32(0, data.length);
@@ -30,14 +31,21 @@ const PNG_URL = (() => {
     return out;
   };
   const ihdr = new Uint8Array(13);
-  new DataView(ihdr.buffer).setUint32(0, 1);
-  new DataView(ihdr.buffer).setUint32(4, 1);
-  const parts = [Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), chunk('IHDR', ihdr), chunk('IDAT', Uint8Array.of(1, 2, 3)), chunk('IEND', new Uint8Array(0))];
+  new DataView(ihdr.buffer).setUint32(0, width);
+  new DataView(ihdr.buffer).setUint32(4, height);
+  const parts = [Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a), chunk('IHDR', ihdr),
+    ...(animated ? [chunk('acTL', new Uint8Array(8))] : []),
+    chunk('IDAT', new Uint8Array(idat).fill(1)), chunk('IEND', new Uint8Array(0))];
   const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) { bytes.set(p, at); at += p.length; }
+  return bytes;
+}
+const PNG_URL = (() => {
+  const bytes = pngOf();
   return { bytes, url: imageDataUrl('image/png', bytes) };
 })();
+const FIVE_MB = 5 * 1024 * 1024;
 const PNG_BYTES = PNG_URL.bytes;
 const PNG_DATA_URL = PNG_URL.url;
 const CUSTOM_GLYPH = { id: 'ci_aaaaaaaaaaaa', name: 'My glyph', kind: 'glyph', svg: '<path d="M3 3l18 18"/>', usedBy: 0 };
@@ -67,6 +75,7 @@ async function mount(opts = {}) {
     fetchImpl: f.fetchImpl,
     confirm: async (o) => { confirms.push(o); return opts.confirmAnswer ?? true; },
     onChange: (v) => changes.push(v),
+    ...(opts.shrink ? { shrink: opts.shrink } : {}),
   });
   doc.body.appendChild(picker.el);
   await settle();
@@ -104,12 +113,15 @@ test('renders the layout: a tile per built-in (deduped by fragment) and general 
   assert.equal(tile(el, 'agent:mine'), null, 'a user agent is not a built-in tile');
   const search = q(el, 'input[type="search"]');
   assert.ok(search);
-  assert.match(el.textContent, /Search icons/);
+  assert.equal(search.getAttribute('aria-label'), 'Search icons');
+  assert.doesNotMatch(el.textContent, /Search icons/, 'no visible label repeating the placeholder');
   assert.equal(tile(el, 'agent:planner').title, 'Planner');
   assert.equal(tile(el, 'agent:planner').getAttribute('aria-pressed'), 'false');
   assert.equal(q(el, 'input[type="file"]').accept, 'image/png,image/svg+xml,.png,.svg');
-  for (const t of ['Upload image', 'Paste markup', 'Remove icon']) assert.ok(qa(el, 'button').some((b) => b.textContent.trim() === t), t);
-  assert.equal(q(el, '.aip-remove').disabled, true, 'nothing chosen: nothing to remove');
+  for (const t of ['Upload image', 'Paste markup']) assert.ok(qa(el, 'button').some((b) => b.textContent.trim() === t), t);
+  assert.equal(qa(el, 'button').some((b) => b.textContent.trim() === 'Remove icon'), false, 'no Remove icon button');
+  assert.equal(q(el, '.aip-gallery button[data-default]').getAttribute('aria-pressed'), 'true', 'nothing chosen: the Default icon tile is');
+  assert.equal(q(el, '.aip-preview-name').textContent, 'Default icon');
   assert.ok(q(el, '.aip-preview .wfl-ic.h-amber'));
   assert.ok(q(el, '[role="status"]'));
 });
@@ -125,7 +137,7 @@ test('clicking a tile selects it: aria-pressed, preview, hidden inputs, onChange
   assert.equal(q(el, '.aip-preview-name').textContent, 'Planner');
   assert.deepEqual(picker.read(), { icon: '<path d="M2 2h20v20H2z"/>', iconImage: '' });
   assert.deepEqual(changes, [{ icon: '<path d="M2 2h20v20H2z"/>', iconImage: '' }]);
-  assert.equal(q(el, '.aip-remove').disabled, false);
+  assert.equal(q(el, 'button[data-default]').getAttribute('aria-pressed'), 'false');
 });
 
 test('upload: an accepted PNG previews before Add, is staged with its name pre-filled, and counts as unsaved (R-po-4, R-po-9, D8)', async () => {
@@ -141,13 +153,13 @@ test('upload: an accepted PNG previews before Add, is staged with its name pre-f
   assert.equal(/\bh-/.test(q(el, '.aip-preview .wfl-ic').className), false, 'an image tile has no tint class');
 });
 
-test('upload refusals stage nothing: a JPG, a 101 KB file, JPEG bytes named .png (R-po-11)', async () => {
+test('upload refusals stage nothing: a JPG, a file over 5 MB, JPEG bytes named .png (R-po-11)', async () => {
   const { el } = await mount();
   await choose(el, new win.File([Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0, 0x10)], 'photo.jpg', { type: 'image/jpeg' }));
   assert.equal(status(el), 'Only PNG and SVG images can be used as icons.');
   assert.equal(hidden(el, 'agent-f-iconstaged').value, '');
-  await choose(el, new win.File([new Uint8Array(102401)], 'big.png', { type: 'image/png' }));
-  assert.equal(status(el), 'That file is larger than 100 KB. Choose a smaller image.');
+  await choose(el, new win.File([new Uint8Array(FIVE_MB + 1)], 'big.png', { type: 'image/png' }));
+  assert.equal(status(el), 'That file is larger than 5 MB. Choose a smaller image.');
   assert.equal(hidden(el, 'agent-f-iconstaged').value, '');
   await choose(el, new win.File([Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0, 0x10)], 'sneaky.png', { type: 'image/png' }));
   assert.equal(status(el), 'Only PNG and SVG images can be used as icons.', 'refused by content, not by name');
@@ -161,7 +173,7 @@ test('the size is checked before the file is read', async () => {
   const OrigFR = win.FileReader;
   win.FileReader = class extends OrigFR { readAsArrayBuffer(...a) { read = true; return super.readAsArrayBuffer(...a); } };
   try {
-    await choose(el, new win.File([new Uint8Array(102401)], 'big.png'));
+    await choose(el, new win.File([new Uint8Array(FIVE_MB + 1)], 'big.png'));
   } finally { win.FileReader = OrigFR; }
   assert.equal(read, false);
 });
@@ -224,6 +236,8 @@ test('a duplicate response says so and selects the existing entry', async () => 
   clickByText(el, 'Add to gallery');
   await settle();
   assert.equal(status(el), 'That icon is already in the gallery.');
+  assert.equal(q(el, '[role="status"]').classList.contains('is-err'), false, 'a note, not an error');
+  assert.equal(q(el, '.aip-panel').hidden, false, 'kept open so the pressed tile shows which one');
   assert.equal(tile(el, CUSTOM_GLYPH.id).getAttribute('aria-pressed'), 'true');
   assert.equal(picker.read().icon, CUSTOM_GLYPH.svg);
   assert.equal(hidden(el, 'agent-f-iconstaged').value, '');
@@ -322,7 +336,9 @@ test('removing a custom icon asks first, names the agents still using it, and le
   assert.ok(f.calls.some((c) => c.method === 'DELETE' && c.url === `/api/agent-icons/${CUSTOM_IMAGE.id}`));
   assert.equal(tile(el, CUSTOM_IMAGE.id), null, 'gone from the gallery');
   assert.deepEqual(picker.read(), { icon: '', iconImage: PNG_DATA_URL }, 'the form keeps its icon');
-  assert.equal(tile(el, 'current').getAttribute('aria-pressed'), 'true', 'it stays chosen as "Current icon"');
+  assert.equal(tile(el, 'current').getAttribute('aria-pressed'), 'true', 'it stays chosen, pinned');
+  assert.equal(tile(el, 'current').title, CUSTOM_IMAGE.name, 'under the name it had in the gallery');
+  assert.equal(q(el, '.aip-preview-name').textContent, CUSTOM_IMAGE.name);
 });
 
 test('declining the removal sends nothing; an unused icon gets a plain question', async () => {
@@ -344,25 +360,33 @@ test('built-in and general tiles have no remove control (R-po-23)', async () => 
   assert.equal(removers[0].getAttribute('aria-label'), 'Remove My glyph from the gallery');
 });
 
-test('Remove icon clears the selection: placeholder preview, empty inputs, onChange (R-po-19)', async () => {
+test('the Default icon tile clears the selection: placeholder preview, empty inputs, onChange (R-po-19)', async () => {
   const { el, picker, changes } = await mount({ value: { icon: '<path d="M2 2h20v20H2z"/>', iconImage: '' } });
   assert.equal(tile(el, 'agent:planner').getAttribute('aria-pressed'), 'true', 'a matching value starts selected');
-  clickByText(el, 'Remove icon');
+  q(el, 'button.aip-preview').click();
+  q(el, 'button[data-default]').click();
   assert.deepEqual(picker.read(), { icon: '', iconImage: '' });
   assert.equal(hidden(el, 'agent-f-icon').value, '');
   assert.equal(hidden(el, 'agent-f-iconimage').value, '');
   assert.ok(q(el, '.aip-preview svg').innerHTML.includes('r="3.4"'));
-  assert.equal(qa(el, 'button[aria-pressed="true"]').length, 0);
-  assert.equal(q(el, '.aip-remove').disabled, true);
+  assert.deepEqual(qa(el, 'button[aria-pressed="true"]'), [q(el, 'button[data-default]')], 'only the Default icon tile is pressed');
+  assert.equal(q(el, '.aip-panel').hidden, true, 'the pick closes the popover');
   assert.deepEqual(changes, [{ icon: '', iconImage: '' }]);
 });
 
-test('a value outside the gallery stays selected as the pinned "Current icon" until another is picked (R-po-7)', async () => {
+test('the Default icon tile is left out of a search', async () => {
+  const { el } = await mount();
+  typeInto(q(el, 'input[type="search"]'), 'plan');
+  assert.equal(q(el, 'button[data-default]'), null);
+});
+
+test('a value outside the gallery stays selected as the pinned "Custom icon" until another is picked (R-po-7)', async () => {
   const legacy = '<path d="M9 9h6v6H9z"/>';
   const { el, picker } = await mount({ value: { icon: legacy, iconImage: '' } });
   const pinned = tile(el, 'current');
   assert.equal(tiles(el)[0], pinned, 'first');
-  assert.equal(pinned.title, 'Current icon');
+  assert.equal(pinned.title, 'Custom icon', 'a name the picker never saw');
+  assert.equal(q(el, '.aip-preview-name').textContent, 'Custom icon');
   assert.equal(pinned.getAttribute('aria-pressed'), 'true');
   assert.equal(picker.read().icon, legacy);
   const unsafe = await mount({ value: { icon: '<script>alert(1)</script>', iconImage: '' } });
@@ -524,12 +548,12 @@ test('a refused file pick still supersedes a pending read: the older file is not
       input.dispatchEvent(new win.Event('change', { bubbles: true }));
     };
     pick(pngFile('a.png'));
-    pick(pngFile('b.png', new Uint8Array(110 * 1024)));
-    assert.match(status(el), /larger than 100 KB/);
+    pick(pngFile('b.png', new Uint8Array(FIVE_MB + 1)));
+    assert.match(status(el), /larger than 5 MB/);
     finishers.pop()();
     await settle();
     assert.equal(hidden(el, 'agent-f-iconstaged').value, '', 'the older read stages nothing');
-    assert.match(status(el), /larger than 100 KB/, 'the refusal is still shown');
+    assert.match(status(el), /larger than 5 MB/, 'the refusal is still shown');
   } finally { win.FileReader = OrigFR; }
 });
 
@@ -583,4 +607,116 @@ test('the remove control stays focusable: hidden by opacity, revealed on hover a
   assert.doesNotMatch(hidden, /display:none/);
   assert.match(hidden, /opacity:0/);
   assert.match(css, /\.aip-cell:focus-within \.aip-tile-x/);
+});
+
+test('the gallery is a popover: closed at mount, opened by the preview, closed by a pick, Escape or an outside click', async () => {
+  const { el } = await mount();
+  const panel = q(el, '.aip-panel');
+  const trigger = q(el, 'button.aip-preview');
+  assert.equal(panel.hidden, true, 'closed at mount');
+  assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+  trigger.click();
+  assert.equal(panel.hidden, false);
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  tile(el, 'agent:planner').click();
+  assert.equal(panel.hidden, true, 'a pick closes it');
+  trigger.click();
+  q(el, 'input[type="search"]').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(panel.hidden, true, 'Escape closes it');
+  trigger.click();
+  doc.body.dispatchEvent(new win.Event('pointerdown', { bubbles: true }));
+  assert.equal(panel.hidden, true, 'an outside click closes it');
+});
+
+test('a staged icon keeps the popover open until Add or Cancel', async () => {
+  const { el } = await mount();
+  q(el, 'button.aip-preview').click();
+  await choose(el, pngFile());
+  const panel = q(el, '.aip-panel');
+  doc.body.dispatchEvent(new win.Event('pointerdown', { bubbles: true }));
+  assert.equal(panel.hidden, false, 'an outside click leaves a staged icon in view');
+  clickByText(el, 'Cancel');
+  doc.body.dispatchEvent(new win.Event('pointerdown', { bubbles: true }));
+  assert.equal(panel.hidden, true);
+});
+
+test('the preview tile is the shared 26px Library tile, not an enlarged one', () => {
+  const css = readFileSync(new URL('../ui/public/agent-icon-picker.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.aip-preview-tile \.wfl-ic\{[^}]*(width|height)/);
+  assert.match(css, /\.aip-tile \.wfl-ic\{width:26px;height:26px;\}/);
+});
+
+test('a press on an element that stops the event still closes the popover; so does focus leaving the picker', async () => {
+  const { el } = await mount();
+  const panel = q(el, '.aip-panel');
+  const editor = doc.createElement('textarea');
+  for (const t of ['pointerdown', 'mousedown']) editor.addEventListener(t, (ev) => ev.stopPropagation());
+  doc.body.appendChild(editor);
+  q(el, 'button.aip-preview').click();
+  editor.dispatchEvent(new win.Event('pointerdown', { bubbles: true }));
+  assert.equal(panel.hidden, true, 'closed though the editor stops the press');
+  q(el, 'button.aip-preview').click();
+  editor.dispatchEvent(new win.FocusEvent('focusin', { bubbles: true }));
+  assert.equal(panel.hidden, true, 'focus moving out closes it');
+  q(el, 'button.aip-preview').click();
+  q(el, 'input[type="search"]').dispatchEvent(new win.FocusEvent('focusin', { bubbles: true }));
+  assert.equal(panel.hidden, false, 'a focus move inside keeps it open');
+  editor.remove();
+});
+
+test('a refusal is a red message inside the popover, gone on the next Upload click and when the popover closes', async () => {
+  const { el } = await mount();
+  const line = q(el, '[role="status"]');
+  assert.ok(q(el, '.aip-panel').contains(line), 'the message sits in the popover, by the controls');
+  q(el, 'button.aip-preview').click();
+  await choose(el, new win.File([new Uint8Array(FIVE_MB + 1)], 'big.png', { type: 'image/png' }));
+  assert.match(status(el), /larger than 5 MB/);
+  assert.ok(line.classList.contains('is-err'));
+  clickByText(el, 'Upload image');
+  assert.equal(status(el), '', 'the next attempt starts clean');
+  await choose(el, new win.File([new Uint8Array(FIVE_MB + 1)], 'big.png', { type: 'image/png' }));
+  doc.body.dispatchEvent(new win.Event('pointerdown', { bubbles: true }));
+  assert.equal(status(el), '', 'closing clears it');
+  assert.equal(line.classList.contains('is-err'), false);
+});
+
+test('a failed gallery load stays said across open and close', async () => {
+  const { el } = await mount({ fetch: makeFetch({ failList: true }) });
+  q(el, 'button.aip-preview').click();
+  doc.body.dispatchEvent(new win.Event('pointerdown', { bubbles: true }));
+  assert.match(status(el), /could not be loaded/);
+});
+
+test('a PNG bigger than 128px or 100 KB is shrunk before staging; a small one is taken as it is', async () => {
+  const calls = [];
+  const shrink = async (bytes, edge) => { calls.push({ size: bytes.length, edge }); return PNG_BYTES; };
+  const { el } = await mount({ shrink });
+  await choose(el, new win.File([pngOf({ width: 2268, height: 2268, idat: 128000 })], 'check.png', { type: 'image/png' }));
+  assert.deepEqual(calls.map((c) => c.edge), [128]);
+  assert.equal(hidden(el, 'agent-f-iconstaged').value, '1');
+  assert.equal(previewImg(el).src, PNG_DATA_URL, 'the shrunk bytes are what is staged');
+  assert.equal(nameInput(el).value, 'check');
+  q(el, '.aip-cancel').click();
+  await choose(el, new win.File([pngOf({ width: 64, height: 64 })], 'small.png', { type: 'image/png' }));
+  assert.equal(calls.length, 1, 'a small PNG is not redrawn');
+  assert.equal(hidden(el, 'agent-f-iconstaged').value, '1');
+});
+
+test('an animated PNG is refused before any shrink; an SVG over 100 KB is refused, never redrawn', async () => {
+  let shrunk = 0;
+  const { el } = await mount({ shrink: async () => { shrunk++; return PNG_BYTES; } });
+  await choose(el, new win.File([pngOf({ width: 512, height: 512, animated: true })], 'spin.png', { type: 'image/png' }));
+  assert.equal(status(el), 'Only still images are accepted — this one is animated.');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><!--${'x'.repeat(102400)}--><path d="M1 1"/></svg>`;
+  await choose(el, new win.File([svg], 'big.svg', { type: 'image/svg+xml' }));
+  assert.equal(status(el), 'That file is larger than 100 KB. Choose a smaller image.');
+  assert.equal(shrunk, 0);
+  assert.equal(hidden(el, 'agent-f-iconstaged').value, '');
+});
+
+test('a shrink that fails says the file could not be read and stages nothing', async () => {
+  const { el } = await mount({ shrink: async () => { throw new Error('decode'); } });
+  await choose(el, new win.File([pngOf({ width: 512, height: 512 })], 'bad.png', { type: 'image/png' }));
+  assert.equal(status(el), 'That file could not be read as an image.');
+  assert.equal(hidden(el, 'agent-f-iconstaged').value, '');
 });

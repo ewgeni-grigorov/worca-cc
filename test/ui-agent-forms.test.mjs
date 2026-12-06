@@ -319,7 +319,7 @@ test('agentFormRead round-trips icon and iconImage, omits both when removed, and
   assert.equal(read.iconImage, 'data:image/png;base64,AAAA');
   assert.equal(read.futureKey, 7, 'an unknown key still rides through');
 
-  click(window, root.querySelector('.aip-remove'));
+  click(window, root.querySelector('.aip-gallery button[data-default]'));
   const cleared = window.__agents.agentFormRead(root).meta;
   assert.equal('icon' in cleared, false);
   assert.equal('iconImage' in cleared, false, 'a cleared image is not put back by dataset.extra');

@@ -13,7 +13,7 @@
 
 ### Agent icon picker
 
-- **The agent form picks an icon from a gallery** instead of asking for an SVG path: search the built-in, general and custom icons, upload a PNG or SVG (up to 100 KB), paste drawing markup, or remove the icon. Custom icons are shared across the installation and deleting one from the gallery never changes an agent. See [UI levels](docs/ui-levels.md#workflows).
+- **The agent form picks an icon from a gallery** instead of asking for an SVG path: search the built-in, general and custom icons, upload a PNG (up to 5 MB, shrunk to icon size) or an SVG (up to 100 KB), paste drawing markup, or pick the default icon. Custom icons are shared across the installation and deleting one from the gallery never changes an agent. See [UI levels](docs/ui-levels.md#workflows).
 
 ### Set up any chat engine from Chat
 

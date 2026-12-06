@@ -7,9 +7,13 @@
 // only ever accepted or refused whole. No DOM parser exists server-side, so the
 // SVG scan is a tag/attribute tokenizer in the style of `sanitizeIcon`'s.
 // Hashing needs Node `crypto`, so the store does it over `canonicalIconContent`.
-import { sanitizeIcon } from './manifest.mjs';
+import { sanitizeIcon } from './icon-sanitize.mjs';   // not manifest.mjs: that closes an import cycle
 
 export const ICON_IMAGE_MAX_BYTES = 102400;
+/** An uploaded PNG may be this large; the picker redraws it to fit ICON_IMAGE_EDGE square before it is stored. */
+export const ICON_SOURCE_MAX_BYTES = 5 * 1024 * 1024;
+/** The longest side a stored PNG keeps: a 26px tile at 4x and more. */
+export const ICON_IMAGE_EDGE = 128;
 export const ICON_NAME_MAX = 40;
 const ICON_FRAGMENT_MAX = 2048;
 const IMAGE_PREFIXES = Object.freeze({ 'image/png': 'data:image/png;base64,', 'image/svg+xml': 'data:image/svg+xml;base64,' });
@@ -22,6 +26,7 @@ export const ICON_ID_RE = /^ci_[0-9a-f]{12}$/;
 const MESSAGES = Object.freeze({
   ICON_TYPE: 'Only PNG and SVG images can be used as icons.',
   ICON_TOO_BIG: 'That file is larger than 100 KB. Choose a smaller image.',
+  ICON_SOURCE_TOO_BIG: 'That file is larger than 5 MB. Choose a smaller image.',
   ICON_ANIMATED: 'Only still images are accepted — this one is animated.',
   ICON_UNREADABLE_MARKUP: 'The markup could not be read.',
   ICON_UNREADABLE_FILE: 'That file could not be read as an image.',
@@ -132,11 +137,12 @@ function checkSvgFile(bytes) {
 /**
  * Accept or refuse an uploaded file. The type comes from the CONTENT only: a
  * renamed file, or a lying `declaredMime`, changes nothing.
- * @param {{bytes:Uint8Array, fileName?:string, declaredMime?:string}} file
+ * `maxBytes` raises the cap for an original the picker will shrink (ICON_SOURCE_MAX_BYTES); what is stored keeps the default.
+ * @param {{bytes:Uint8Array, maxBytes?:number, fileName?:string, declaredMime?:string}} file
  */
-export function checkIconFile({ bytes } = {}) {
+export function checkIconFile({ bytes, maxBytes = ICON_IMAGE_MAX_BYTES } = {}) {
   if (!(bytes instanceof Uint8Array)) return unreadable(true);
-  if (bytes.length > ICON_IMAGE_MAX_BYTES) return refuse('ICON_TOO_BIG');
+  if (bytes.length > maxBytes) return refuse(maxBytes === ICON_SOURCE_MAX_BYTES ? 'ICON_SOURCE_TOO_BIG' : 'ICON_TOO_BIG');
   if (bytes.length === 0) return unreadable(true);
   if (PNG_SIGNATURE.every((b, i) => bytes[i] === b)) return walkPng(bytes);
   return checkSvgFile(bytes) || refuse('ICON_TYPE');

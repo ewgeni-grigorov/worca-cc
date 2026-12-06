@@ -329,9 +329,10 @@ gated: the view shows the same controls at every level.
 | Export as a Claude Code skill or a Worca plugin (the shared Export dialog) | E |
 
 In the agent sheet, the icon picker replaces the old "Icon (SVG path)" box, at every
-level. It offers a searchable gallery (the built-in agent icons, a general set and the
-custom icons), an upload of a PNG or SVG up to 100 KB (still images only), pasted
-drawing markup, and Remove icon. Pasted markup is turned into a tinted icon; an
+level. The field shows the current icon; clicking it opens a popover with a searchable
+gallery (a Default icon tile that clears the choice, the built-in agent icons, a general
+set and the custom icons), an upload of a PNG up to 5 MB (shrunk to fit 128 × 128 before
+it is stored) or an SVG up to 100 KB (still images only), and pasted drawing markup. Pasted markup is turned into a tinted icon; an
 uploaded image keeps its own colours. Custom icons are shared across the installation,
 and anyone who can reach the server can delete one from the gallery. Deleting a gallery
 icon does not change any agent. An agent with no icon shows the neutral sun placeholder.

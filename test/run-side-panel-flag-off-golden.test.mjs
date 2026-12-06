@@ -24,6 +24,9 @@
 // moved those words into the Details strip's Sandbox cell, which a Local run no longer shows, so neither side's
 // fixture could hold. The checkpoint is that merge (97a9f6e59). The only change in the cases is the Local run's
 // Sandbox cell, now empty and hidden (node positions are written in the normalised form).
+//
+// Re-taken once more for the agent icon picker: an icon-less agent's tile now draws the placeholder icon; nothing else
+// in the cases changed.
 import { test, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';

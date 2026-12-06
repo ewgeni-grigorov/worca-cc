@@ -299,7 +299,7 @@ test('the picker replaces the raw icon field: the PUT carries the picked icon, a
   assert.ok(puts[0].meta.icon || puts[0].meta.iconImage, 'the picked icon is in the body');
 
   const second = await openIconEditor({ over: { icon: '<path d="M12 2L2 22H22Z"/>', iconImage: 'data:image/png;base64,AAAA' } });
-  click(window, second.pane.querySelector('.aip-remove'));
+  click(window, second.pane.querySelector('.aip-gallery button[data-default]'));
   await save(second.window, second.pane);
   assert.equal(second.puts.length, 1);
   assert.equal('icon' in second.puts[0].meta, false, 'a removed icon is ABSENT so V2_CLEARABLE clears it');
