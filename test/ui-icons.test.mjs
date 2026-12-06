@@ -105,6 +105,15 @@ test('no icon key is written twice (a later one would silently replace the earli
   assert.deepEqual(keys.filter((k, i) => keys.indexOf(k) !== i), []);
 });
 
+test('target, book-open and file-check exist, are unique, and briefcase/cloud stay last', () => {
+  const keys = Object.keys(ICONS);
+  assert.deepEqual(keys.slice(-2), ['briefcase', 'cloud']);
+  for (const name of ['target', 'book-open', 'file-check']) assert.ok(Object.hasOwn(ICONS, name), name);
+  const others = Object.entries(ICONS).filter(([k]) => !['target', 'book-open', 'file-check'].includes(k)).map(([, v]) => v);
+  for (const name of ['target', 'book-open', 'file-check']) assert.ok(!others.includes(ICONS[name]), `${name} draws no other icon`);
+  assert.equal(new Set(['target', 'book-open', 'file-check'].map((n) => ICONS[n])).size, 3);
+});
+
 test('rotate-ccw is the canvas\'s round glyph (the run status line\'s round chip), unlike refresh', () => {
   assert.equal(ICONS['rotate-ccw'], '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path>');
   assert.notEqual(ICONS['rotate-ccw'], ICONS.refresh);
@@ -115,4 +124,10 @@ test('brain is the run page\'s Memory tab glyph (its More row): the canvas\'s ni
   assert.equal((ICONS.brain.match(/<path d="[^"]+"><\/path>/g) || []).length, 9);
   assert.match(ICONS.brain, /^(?:<path d="[^"]+"><\/path>)+$/);
   assert.deepEqual(Object.keys(ICONS).filter((n) => n !== 'brain' && ICONS[n] === ICONS.brain), []);
+});
+
+test('one tag glyph: Settings › Tags uses the same shapes as the tag icon', () => {
+  const html = readFileSync(new URL('../ui/public/settings/settings.html', import.meta.url), 'utf8');
+  const tab = html.match(/data-tab="tags"[^>]*>(.*?)<\/button>/s)[1];
+  assert.ok(tab.includes(ICONS.tag), 'the Tags tab draws ICONS.tag');
 });
