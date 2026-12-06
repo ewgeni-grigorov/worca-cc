@@ -282,7 +282,7 @@ test('a thinking record renders a collapsed row that expands per row, survives a
   const body = (row) => row.querySelector('.log-thinking-body');
   assert.equal(body(rows()[0]).hidden, true);
   assert.equal(head(rows()[0]).getAttribute('aria-expanded'), 'false');
-  assert.match(head(rows()[0]).textContent, /Thinking · the model's own account — first line of reasoning/);
+  assert.match(head(rows()[0]).textContent, /^Thinking — first line of reasoning/);
   assert.equal(head(rows()[0]).textContent.includes('second'), false);
 
   head(rows()[0]).click();

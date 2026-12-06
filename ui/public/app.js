@@ -6110,18 +6110,15 @@ function buildThinkingMsg(rec) {
   const head = document.createElement('button');
   head.type = 'button';
   head.className = 'log-thinking-head';
-  head.title = "The model's reasoning, as it wrote it";
+  head.title = "How the model describes its reasoning. Some harnesses send a summary rather than the full text, and it isn't a verified record of how the answer was reached.";
   const label = document.createElement('span');
   label.className = 'log-thinking-label';
   label.textContent = 'Thinking';
-  const note = document.createElement('span');
-  note.className = 'log-thinking-note';
-  note.textContent = " · the model's own account";
   const excerpt = document.createElement('span');
   excerpt.className = 'log-thinking-excerpt';
   const ex = thinkingExcerpt(rec.text);
   excerpt.textContent = ex ? ` — ${ex}` : '';
-  head.append(label, note, excerpt);
+  head.append(icon(document, 'chevron', 12, 'ic log-thinking-chev'), label, excerpt);
   const body = buildThinkingBody(rec);
   head.setAttribute('aria-expanded', String(!body.hidden));
   head.addEventListener('click', (e) => {
