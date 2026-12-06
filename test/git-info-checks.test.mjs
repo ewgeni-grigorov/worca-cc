@@ -188,11 +188,15 @@ test('rollupChecks: a cancelled run superseded by a newer run of the same check 
   }
 });
 
-test('latestChecks: newest by timestamp wins, a lone CANCELLED stays, statuses key by context', () => {
+test('latestChecks: only a superseded CANCELLED is dropped, a lone CANCELLED stays, statuses key by context', () => {
   assert.equal(rollupChecks([named('a', 'CANCELLED')]).failed, 1);
   const older = named('a', 'SUCCESS', { startedAt: '2026-12-05T14:00:00Z' });
   const newer = named('a', 'CANCELLED', { startedAt: '2026-12-05T14:09:00Z' });
-  assert.deepEqual(latestChecks([older, newer]), [newer]);
+  assert.deepEqual(latestChecks([older, newer]), [older, newer], 'a CANCELLED run newer than the pass is not superseded');
+  const failed = named('a', 'FAILURE', { startedAt: '2026-12-05T14:00:00Z' });
+  const queued = { __typename: 'CheckRun', name: 'a', status: 'QUEUED', conclusion: null };
+  assert.deepEqual(latestChecks([newer, queued]), [queued], 'a queued rerun with no stamp supersedes a CANCELLED run');
+  assert.deepEqual(latestChecks([failed, queued]), [failed, queued], 'a FAILURE is never dropped');
   assert.equal(latestChecks([named('a', 'CANCELLED'), named('a', 'CANCELLED')]).length, 2);
   assert.equal(latestChecks([{ __typename: 'StatusContext', context: 'a', state: 'SUCCESS' }, named('a', 'CANCELLED')]).length, 2);
 });
@@ -215,4 +219,16 @@ test('latestChecks: same job name in two workflows stays two checks; a stamp tie
   const bad = named('a', 'CANCELLED', { startedAt: t });
   assert.deepEqual(latestChecks([ok, bad]), [ok]);
   assert.deepEqual(latestChecks([bad, ok]), [ok]);
+});
+
+test('latestChecks: a failure stays when another run of the same name passed later (push + pull_request, or two apps)', () => {
+  const pr = named('build', 'FAILURE', { workflowName: 'CI', startedAt: '2026-12-05T14:00:00Z' });
+  const push = named('build', 'SUCCESS', { workflowName: 'CI', startedAt: '2026-12-05T14:00:05Z' });
+  assert.deepEqual(latestChecks([pr, push]), [pr, push]);
+  assert.equal(rollupChecks([pr, push]).state, 'failing');
+  const appA = named('lint', 'FAILURE', { startedAt: '2026-12-05T14:00:00Z' });
+  const appB = named('lint', 'SUCCESS', { startedAt: '2026-12-05T14:01:00Z' });
+  assert.equal(rollupChecks([appA, appB]).state, 'failing');
+  const b = baseChecks({ target: { statusCheckRollup: { contexts: { nodes: [pr, push] } } } });
+  assert.deepEqual(b.failing, ['build']);
 });

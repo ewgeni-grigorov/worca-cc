@@ -836,11 +836,13 @@ const cancelled = (c) => String(c?.conclusion || '').toUpperCase() === 'CANCELLE
 const checkStamp = (c) => Date.parse(c.startedAt || c.completedAt || c.createdAt || '');
 
 /**
- * One entry per check identity (a CheckRun by workflow and name, a StatusContext by context), as GitHub's merge box
- * lists them: a re-run supersedes the run before it. The newest entry wins when every entry of a name
- * carries a timestamp; a tie goes to the entry that is not CANCELLED. Without a workflow on the item the name alone is the identity.
- * Otherwise a CANCELLED entry is dropped while another of the name exists. A lone
- * CANCELLED run stays. Entries without a name pass through; order is kept.
+ * Drops the CANCELLED runs a later run of the same check superseded, as GitHub's merge box hides them. A check's
+ * identity is its workflow and name for a CheckRun (the name alone when the item names no workflow) and its context
+ * for a StatusContext. A CANCELLED entry is dropped when another entry of the identity is not CANCELLED and did not
+ * start before it; when either lacks a timestamp (a queued run has none yet), any such entry is enough. Nothing
+ * else is ever dropped, so a failure always counts, even when another run of the same name passed (a workflow run
+ * for both `push` and `pull_request`, or two apps posting one name). A lone CANCELLED run stays. Entries without a
+ * name pass through; order is kept.
  */
 export function latestChecks(items) {
   const list = Array.isArray(items) ? items : [];
@@ -856,15 +858,11 @@ export function latestChecks(items) {
   const drop = new Set();
   for (const g of groups.values()) {
     if (g.length < 2) continue;
-    const stamps = g.map(checkStamp);
-    if (stamps.every(Number.isFinite)) {
-      let best = 0;
-      g.forEach((c, i) => {
-        if (stamps[i] > stamps[best] || (stamps[i] === stamps[best] && (!cancelled(c) || cancelled(g[best])))) best = i;
-      });
-      g.forEach((c, i) => { if (i !== best) drop.add(c); });
-    } else if (g.some((c) => !cancelled(c))) {
-      for (const c of g) if (cancelled(c)) drop.add(c);
+    for (const c of g) {
+      if (!cancelled(c)) continue;
+      const at = checkStamp(c);
+      const later = (o) => !cancelled(o) && (!Number.isFinite(at) || !Number.isFinite(checkStamp(o)) || checkStamp(o) >= at);
+      if (g.some(later)) drop.add(c);
     }
   }
   return list.filter((c) => !drop.has(c));

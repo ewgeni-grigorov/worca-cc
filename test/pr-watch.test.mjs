@@ -1319,3 +1319,10 @@ test('collectTriggers: timestamped required reruns collapse, but a same-named jo
   assert.equal(two.fire, true);
   assert.equal(two.failures.length, 1);
 });
+
+test('collectTriggers: a failing check still fires when a same-named run of another event passed later', () => {
+  const run = (conclusion, startedAt) => ({ type: 'check', name: 'build', status: 'COMPLETED', conclusion, isRequired: true, workflowName: 'CI', startedAt });
+  const t = collectTriggers(openPr({ contexts: [run('FAILURE', '2026-12-05T14:00:00Z'), run('SUCCESS', '2026-12-05T14:00:05Z')] }), []);
+  assert.equal(t.fire, true);
+  assert.equal(t.failures.length, 1);
+});
