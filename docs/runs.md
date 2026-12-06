@@ -235,6 +235,15 @@ A finished run's page offers **Create PR**. In the dialog you can edit the title
 **Generate** it, open the PR as a draft and turn on watching. Settings › Runs › **Pull requests** can draft the
 description as soon as the dialog opens.
 
+If the project has a pull request template, Generate fills it in instead of writing Summary, Changes and Testing.
+Worca reads the template from git at the PR's base branch (the run's source branch when none is picked), then the
+run's own branch, then the checked-out HEAD, so a removed worktree does not matter. On GitHub it looks for `.github/pull_request_template.md`, then `pull_request_template.md` in the root, then
+`docs/pull_request_template.md`. On Azure DevOps it looks in `.azuredevops/`, `.vsts/`, `docs/` and the root. File
+names are matched without regard to case. A `PULL_REQUEST_TEMPLATE/` folder of several templates is not used, and
+Bitbucket has no template file, so both keep the default sections. Checklist boxes stay unchecked and fixed text such
+as contributor terms stays as written. An empty `Closes #` line is dropped; Worca adds its own `Closes` or `Refs` line
+when you create the PR. Workspace runs keep the default sections. Only the first 8,000 characters of a template are used.
+
 Worca then pushes the branch and opens the PR. On GitHub it uses the GitHub CLI (`gh`). On
 [Azure DevOps](azure-devops.md) it uses a personal access token, and on [Bitbucket Cloud](bitbucket.md) an access
 or API token. A run started from a GitHub issue closes the issue on merge, and a workspace run opens one linked PR
