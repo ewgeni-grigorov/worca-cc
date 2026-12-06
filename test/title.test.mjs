@@ -254,9 +254,25 @@ describe('generateTitle asks for a JSON object and wraps the task in <task>', ()
     }
   });
 
-  test('plain text and invalid JSON fall back to the raw reply without throwing', async () => {
+  test('a plain-text reply is the title, even one with braces or a JSON literal in it', async () => {
     assert.equal(await generateTitle('x task', { ...offline, run: reply('Slice the billing feature') }), 'Slice the billing feature');
-    assert.equal(await generateTitle('x task', { ...offline, run: reply('{"title": oops}') }), '{"title": oops}');
+    assert.equal(await generateTitle('x task', { ...offline, run: reply('Support {} In Config Parser') }), 'Support {} In Config Parser');
+    assert.equal(await generateTitle('x task', { ...offline, run: reply('Handle {"a":1} Payloads') }), 'Handle {"a":1} Payloads');
+  });
+
+  test('braces before or after the object do not hide it', async () => {
+    const run = reply('Here you go {as requested}:\n{"title": "Add README Badge"}\n(no {extra} text)');
+    assert.equal(await generateTitle('x task', { ...offline, run }), 'Add README Badge');
+  });
+
+  test('a JSON reply without a readable string title yields "" plus onError, never raw JSON as the title', async () => {
+    for (const out of ['{"title": oops}', '{"title": "Add README', '{"name": "Add Badge"}', '{"title": 2048}', '```json\n{"title": oops}\n```']) {
+      const errors = [];
+      const t = await generateTitle('x task', { ...offline, run: reply(out), onError: (e) => errors.push(e) });
+      assert.equal(t, '', out);
+      assert.equal(errors.length, 1, out);
+      assert.match(errors[0].error.message, /no readable \{"title": …\} object/, out);
+    }
   });
 
   test('the prompt wraps the task in <task>, and a </task> inside it cannot close the block', async () => {

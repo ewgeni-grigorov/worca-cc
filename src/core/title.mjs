@@ -261,15 +261,34 @@ export async function auxTextCall({ systemPrompt, prompt, model, engine = null }
   }
 }
 
-/** The title from the reply's first {…} object; the raw reply when there is none (codex, plain-text fakes). */
-function parseTitle(out) {
-  const m = /\{[\s\S]*\}/.exec(String(out || ''));
-  if (m) {
-    let o = null;
-    try { o = JSON.parse(m[0]); } catch { /* not JSON: fall back to the raw reply */ }
-    if (o && typeof o === 'object') return sanitizeTitle(typeof o.title === 'string' ? o.title : '');
+const MAX_PARSE_TRIES = 200; // bounds the {…} scan on a long, brace-heavy reply
+
+/** The string `title` of the first {…} span in `text` that parses as JSON, or null. */
+function jsonTitle(text) {
+  let tries = 0;
+  for (let start = text.indexOf('{'); start !== -1; start = text.indexOf('{', start + 1)) {
+    for (let end = text.indexOf('}', start); end !== -1; end = text.indexOf('}', end + 1)) {
+      if (++tries > MAX_PARSE_TRIES) return null;
+      let o;
+      try { o = JSON.parse(text.slice(start, end + 1)); } catch { continue; }
+      if (o && typeof o === 'object' && typeof o.title === 'string') return o.title;
+    }
   }
-  return sanitizeTitle(out);
+  return null;
+}
+
+/**
+ * The title from the reply's `{"title": …}` object, wherever it sits among other text and braces.
+ * A reply that opens with `{` (bare or ```json-fenced) but holds no such object is null: unreadable
+ * JSON is never the title. Any other reply is a plain-text title (codex, plain-text fakes), even one
+ * that contains braces of its own ("Support {} In Config Parser").
+ */
+function parseTitle(out) {
+  const text = String(out || '');
+  const title = jsonTitle(text);
+  if (title !== null) return sanitizeTitle(title);
+  if (/^\s*(?:```[a-z]*\s*)?\{/i.test(text)) return null;
+  return sanitizeTitle(text);
 }
 
 /**
@@ -286,6 +305,7 @@ async function titleAttempt(text, model, opts, engine = null) {
       model, engine,
     }, opts);
     const title = parseTitle(out);
+    if (title === null) return { error: new Error(`the model reply had no readable {"title": …} object: ${String(out).slice(0, 120)}`) };
     // An empty reply or a refusal is the model answering, not the model missing: not `thrown`, never retried.
     if (!title) return { error: new Error('the model returned an empty reply') };
     if (isRefusalTitle(title)) return { error: new Error(`the model did not write a title: ${title.slice(0, 120)}`) };
