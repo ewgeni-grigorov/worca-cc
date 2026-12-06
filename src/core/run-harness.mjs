@@ -5925,6 +5925,8 @@ export class RunHarness extends EventEmitter {
     const caps = await this._claudeCaps();
     // Workflow tests 3a (D56): a try's hook answers with a structured deny only on a CLI known to read it.
     if (this.opts.workflowTest === true) this._tryGuardStructured = claudeReadsStructuredDeny(caps.version);
+    // The run log's Thinking rows: a pipeline spawn asks for the reasoning's text, on a CLI that takes the flag.
+    this._thinkingDisplay = caps.thinkingDisplay === true ? 'summarized' : null;
     if (caps.version === null) {
       // No `claude --version` at all. The first node fails loudly anyway; when the
       // cause is the Windows npm shim, record the actionable reason NOW so the
