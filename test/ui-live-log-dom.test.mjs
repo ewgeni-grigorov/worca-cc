@@ -287,7 +287,9 @@ test('a thinking record renders a collapsed row that expands per row, survives a
 
   head(rows()[0]).click();
   assert.equal(body(rows()[0]).hidden, false);
-  assert.equal(body(rows()[0]).textContent, 'first line of reasoning\nsecond <b>x</b> line');
+  // the tooltip's caution, repeated in the body for touch screens (no hover there)
+  assert.match(body(rows()[0]).querySelector('.log-thinking-note').textContent, /model's own account.*summary/);
+  assert.equal(body(rows()[0]).querySelector('.log-thinking-text').textContent, 'first line of reasoning\nsecond <b>x</b> line');
   assert.equal(body(rows()[0]).querySelector('b'), null, 'text, not HTML');
   assert.equal(body(rows()[1]).hidden, true, 'other rows stay collapsed');
 

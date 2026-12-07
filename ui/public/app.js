@@ -6098,7 +6098,14 @@ const expandedThinking = new WeakSet();
 function buildThinkingBody(rec) {
   const body = document.createElement('div');
   body.className = 'log-thinking-body';
-  body.textContent = String(rec.text ?? '');
+  // The head's tooltip caution, repeated here: touch screens never show a title.
+  const note = document.createElement('div');
+  note.className = 'log-thinking-note';
+  note.textContent = "The model's own account of its reasoning, sometimes a summary.";
+  const text = document.createElement('div');
+  text.className = 'log-thinking-text';
+  text.textContent = String(rec.text ?? '');
+  body.append(note, text);
   body.hidden = !expandedThinking.has(rec);
   return body;
 }
