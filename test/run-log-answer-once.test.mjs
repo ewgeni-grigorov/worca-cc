@@ -5,17 +5,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
 
-const X1 = { executionId: 'x:n_impl:1', stepKey: 'n_impl' };
-const X2 = { executionId: 'x:n_rev:1', stepKey: 'n_rev' };
+// As the orchestrator sets them: a v2 row's step key is its execution id.
+const X1 = { executionId: 'x:n_impl:1', stepKey: 'x:n_impl:1' };
+const X2 = { executionId: 'x:n_rev:1', stepKey: 'x:n_rev:1' };
 const text = (t, extra = {}) => ({ type: 'text', text: t, parentId: null, from: 'assistant', blocks: [t], ...extra });
 const result = (t, extra = {}) => ({ type: 'result', text: t, isError: false, costUsd: 0, ...extra });
 
-/** The info rows the agent's own source logged, for [role, event, attr] tuples through ONE orchestrator. */
+/** The info rows the agent's own source logged, for [role, event, attr] tuples through ONE orchestrator. A tuple
+ *  whose role is a function runs it on the orchestrator instead (a step ending with no result). */
 function answers(events) {
   const orch = createOrchestrator({ projectDir: '/tmp/proj', claude: { mock: true } });
   const logs = [];
   orch.on('log', (l) => logs.push(l));
-  for (const [role, evt, attr] of events) orch._onAgentEvent(role, evt, attr);
+  for (const [role, evt, attr] of events) {
+    if (typeof role === 'function') role(orch);
+    else orch._onAgentEvent(role, evt, attr);
+  }
   return logs.filter((l) => l.level === 'info' && !String(l.source).startsWith('orchestrator')).map((l) => [l.source, l.text]);
 }
 
@@ -62,4 +67,26 @@ test('per step execution and per turn: another step, or a resumed turn, is judge
     ['implementer', result('980'), X1],         // the earlier turn's text no longer counts: logged
   ]);
   assert.deepEqual(rows, [['implementer', '980'], ['reviewer', '980'], ['implementer', 'again'], ['implementer', '980']]);
+});
+
+test('a session member\'s result (sessionBooked) is judged the same way', () => {
+  assert.deepEqual(answers([
+    ['implementer', text('980'), X1],
+    ['implementer', result('980', { sessionBooked: true }), X1],
+  ]), [['implementer', '980']]);
+  assert.deepEqual(answers([
+    ['implementer', text('working on it'), X1],
+    ['implementer', result('Done', { sessionBooked: true }), X1],
+  ]), [['implementer', 'working on it'], ['implementer', 'Done']]);
+});
+
+test('a step that ends with no result (paused, stopped, failed, retried) leaves no answer behind', () => {
+  let left;
+  const rows = answers([
+    ['implementer', text('980'), X1],
+    [(o) => { o._closeOpenTurns(X1.stepKey); left = o._answerTexts?.has(X1.executionId); }],
+    ['implementer', result('980'), X1],       // the next turn's result: nothing of the ended turn counts, so it is logged
+  ]);
+  assert.equal(left, false);
+  assert.deepEqual(rows, [['implementer', '980'], ['implementer', '980']]);
 });

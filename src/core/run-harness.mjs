@@ -10002,6 +10002,7 @@ export class RunHarness extends EventEmitter {
    *  a list price ({free} → 0). The caller (_execStep) emits and persists; the bridged branch books
    *  through _recordCost, which persists itself. */
   _closeOpenTurns(stepKey) {
+    this._answerTexts?.delete(stepKey);   // a turn no result closed: its answers never meet a result (stepKey is the execution id)
     const t = this._openTurns?.get(stepKey);
     this._openTurns?.delete(stepKey);
     const step = this.state.steps.find((s) => s.key === stepKey);
