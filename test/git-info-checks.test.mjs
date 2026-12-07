@@ -226,6 +226,8 @@ test('latestChecks: a failure stays when another run of the same name passed lat
   const push = named('build', 'SUCCESS', { workflowName: 'CI', startedAt: '2026-12-05T14:00:05Z' });
   assert.deepEqual(latestChecks([pr, push]), [pr, push]);
   assert.equal(rollupChecks([pr, push]).state, 'failing');
+  const pushCancelled = named('build', 'CANCELLED', { workflowName: 'CI', startedAt: '2026-12-05T14:00:00Z' });
+  assert.deepEqual(rollupChecks([pushCancelled, push]), { state: 'passing', total: 1, failed: 0, pending: 0, skipped: 0, inherited: 0 }, 'push + pull_request runs of one workflow job are one check');
   const appA = named('lint', 'FAILURE', { startedAt: '2026-12-05T14:00:00Z' });
   const appB = named('lint', 'SUCCESS', { startedAt: '2026-12-05T14:01:00Z' });
   assert.equal(rollupChecks([appA, appB]).state, 'failing');
