@@ -359,6 +359,15 @@ test('tool_result lines name the call they answer', async () => {
       assert.equal(orch._toolCallText.size, 0);
       assert.equal(texts[2], '← tool ok AAAAAA');
     } },
+    { name: 'a call left without a result is dropped when its execution ends, other executions keep theirs', run: () => {
+      const orch = createOrchestrator({ projectDir: '/tmp/proj' });
+      const ctx = (executionId) => ({ executionId, nodeId: 'n1', ordinal: 1, uiPhase: 'plan', node: { id: 'n1', key: 'planner' } });
+      orch._onAgentEvent('implA', use([['item_0', 'Bash', { command: 'sleep 99' }]]), { executionId: 'exA' });
+      orch._onAgentEvent('implB', use([['item_0', 'Bash', { command: 'npm test' }]]), { executionId: 'exB' });
+      orch._execStep(ctx('exA'), 'start');
+      orch._execStep(ctx('exA'), 'stopped');
+      assert.deepEqual([...orch._toolCallText.keys()], ['exB\u0000item_0']);
+    } },
   ]);
 });
 
