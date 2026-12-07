@@ -4,7 +4,8 @@
 // registry on every call and general ones are a shipped constant — neither is ever
 // stored. Pure: only frozen constants, no module-level state. Every general fragment
 // is a stroke icon on a 24×24 box with no paint attribute (the tile sets the colour)
-// and passes manifest.mjs's sanitizeIcon unchanged (pinned).
+// and passes manifest.mjs's sanitizeIcon unchanged (pinned). The general icons are
+// drawn for Worca, like script-icons.mjs, not taken from an icon set.
 import { SCRIPT_ICONS } from './script-icons.mjs';
 
 const EXTRA_ICONS = [

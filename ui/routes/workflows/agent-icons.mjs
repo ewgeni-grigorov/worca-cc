@@ -20,8 +20,11 @@ export function register(app) {
 
 // ---------------------------------------------------------------------------
 // /api/agent-icons* -> the installation-wide custom icon gallery, delegated to
-// src/core/agent-icon-store.mjs. Anyone who reaches the server may add or remove
-// an icon; the actor is recorded for display only. Removing never edits an agent.
+// src/core/agent-icon-store.mjs. Meant for people in the Agents form: anyone who
+// reaches the server may add or remove an icon; the actor is recorded for display
+// only. Removing never edits an agent. An agent on this machine is not a caller:
+// under agent isolation the server-wide admitThisBoxCaller guard (ui/server.mjs)
+// refuses it here as on every route without the instance token.
 // ---------------------------------------------------------------------------
 
 app.get('/api/agent-icons', async (req, res) => {
