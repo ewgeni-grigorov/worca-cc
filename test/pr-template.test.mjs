@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import {
   findPrTemplate, templateDirs, capTemplate, dropEmptyIssueRefs, fillIssueRef, enforceTemplate, PR_TEMPLATE_CAP,
 } from '../src/core/pr-template.mjs';
+import { _testing as gitInfo } from '../src/core/git-info.mjs';
+import { withEnv } from './helpers/with-env.mjs';
 
 // A fake git over { ref: { path: text } }: ls-tree lists one directory level, show reads a blob.
 function fakeGit(tree) {
@@ -47,6 +49,27 @@ test('findPrTemplate: falls through unresolved refs to HEAD; none found is null'
   assert.equal(await findPrTemplate('/p', { refs: ['gone', undefined, 'HEAD'], git }), 'head');
   assert.equal(await findPrTemplate('/p', { refs: ['HEAD'], git: fakeGit({ HEAD: { 'README.md': 'x' } }) }), null);
   assert.equal(await findPrTemplate('', { git }), null);
+});
+
+test('findPrTemplate: the first ref that resolves decides; a base with no template never falls through to the run\'s branch', async () => {
+  const git = fakeGit({ main: { 'README.md': 'x' }, 'worca/x': { '.github/pull_request_template.md': 'the run wrote this' } });
+  assert.equal(await findPrTemplate('/p', { refs: ['main', 'worca/x'], git }), null);
+  assert.equal(await findPrTemplate('/p', { refs: ['gone', 'worca/x'], git }), 'the run wrote this', 'only when no earlier ref resolves');
+});
+
+test('findPrTemplate: by default git runs through git-info\'s guarded runner', async () => {
+  const seen = [];
+  gitInfo.setRunner(async (cmd, args, o) => {
+    seen.push([cmd, args[0], o.cwd]);
+    return args[0] === 'ls-tree' ? { ok: true, stdout: '.github/pull_request_template.md\n', stderr: '', code: 0 }
+      : { ok: true, stdout: '## T\n', stderr: '', code: 0 };
+  });
+  try {
+    await withEnv({ WORCA_GIT: '1' }, async () => {
+      assert.equal(await findPrTemplate('/p', { refs: ['main'] }), '## T\n');
+    });
+    assert.deepEqual(seen, [['git', 'ls-tree', '/p'], ['git', 'show', '/p']]);
+  } finally { gitInfo.reset(); }
 });
 
 test('capTemplate: short text is untouched, long text is cut at a line break', () => {

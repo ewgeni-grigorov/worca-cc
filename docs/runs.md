@@ -237,10 +237,12 @@ description as soon as the dialog opens.
 
 If the project has a pull request template, Generate fills it in instead of writing Summary, Changes and Testing.
 Worca reads the template from git at the base remote's default branch, where GitHub and Azure DevOps read it too.
-When that is not known, it falls back to the PR's base branch (the run's source branch when none is picked), then the
-run's own branch, then the checked-out HEAD, so a removed worktree does not matter. On GitHub it looks for
+When that branch is not known, it uses the PR's base branch (the run's source branch when none is picked), then the
+run's own branch, then the checked-out HEAD, so a removed worktree does not matter. The first branch that exists
+decides: a template the run added on its own branch is not used while a base branch exists. On GitHub it looks for
 `.github/pull_request_template.md`, then `pull_request_template.md` in the root, then `docs/pull_request_template.md`.
-On Azure DevOps it looks in `.azuredevops/`, `.vsts/`, `docs/` and the root. File names are matched without regard to case. A `PULL_REQUEST_TEMPLATE/` folder of several templates is not used, and
+On Azure DevOps it looks in `.azuredevops/`, `.vsts/`, `docs/` and the root. File names are matched without regard
+to case. A `PULL_REQUEST_TEMPLATE/` folder of several templates is not used, and
 Bitbucket has no template file, so both keep the default sections. A checklist box is checked only when the run
 proves it, such as the base branch it names or docs the diff changes. Boxes it cannot verify, such as a full test run
 or secrets, stay unchecked, so review them before you create the PR. Fixed text such as contributor terms stays as

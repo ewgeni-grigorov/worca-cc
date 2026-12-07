@@ -3,7 +3,7 @@
 // Locations follow what each host recognises; Bitbucket has no file convention, so it gets none.
 // A PULL_REQUEST_TEMPLATE/ directory of several templates is deliberately ignored: which one applies
 // is the author's choice on the host, so the default three-section draft is the honest fallback.
-import { execFile } from 'node:child_process';
+import { gitOutput } from './git-info.mjs';
 
 /** The longest template handed to the model; a longer one is cut at a line break. */
 export const PR_TEMPLATE_CAP = 8_000;
@@ -21,13 +21,8 @@ export function templateDirs(forge = 'github') {
   return DIRS.github;
 }
 
-function defaultGit(args, cwd) {
-  return new Promise((done) => {
-    execFile('git', args, { cwd, timeout: 10_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true }, (err, stdout) => {
-      done(err ? null : stdout);
-    });
-  });
-}
+// git-info's guarded runner: no repository-local hook or config command runs (git-guard.mjs).
+const defaultGit = (args, cwd) => gitOutput(cwd, args);
 
 /** Cut `text` to PR_TEMPLATE_CAP at a line break (pure). */
 export function capTemplate(text) {
@@ -39,8 +34,9 @@ export function capTemplate(text) {
 }
 
 /**
- * The repo's PR template text for `forge`, or null. Reads at the first of `refs` that resolves
- * (the PR's base branch, then the run's feature branch / HEAD). `git` is injectable for tests:
+ * The repo's PR template text for `forge`, or null. Reads at the first of `refs` that resolves (the base remote's
+ * default branch, the PR's base, then the run's feature branch / HEAD): a resolving ref with no template is the
+ * answer, so a template the run added on its own branch is never used while a base ref resolves. `git` is injectable for tests:
  * (args, cwd) -> stdout string, or null on failure.
  * @returns {Promise<string|null>}
  */
@@ -48,15 +44,18 @@ export async function findPrTemplate(projectDir, { forge = 'github', refs = ['HE
   const dirs = templateDirs(forge);
   if (!projectDir || !dirs.length) return null;
   for (const ref of refs.filter(Boolean)) {
+    let resolved = false;
     for (const dir of dirs) {
       const listing = await git(['ls-tree', '--full-tree', '--name-only', ref, ...(dir ? [`${dir}/`] : [])], projectDir);
       if (listing == null) break;   // this ref does not resolve: try the next one
+      resolved = true;
       const path = listing.split('\n').map((l) => l.trim()).find((l) => (dir ? l.slice(dir.length + 1) : l).toLowerCase() === NAME
         && (!dir || l.toLowerCase().startsWith(`${dir.toLowerCase()}/`)));
       if (!path) continue;
       const text = await git(['show', `${ref}:${path}`], projectDir);
       if (text != null && text.trim()) return capTemplate(text.replace(/\r\n/g, '\n'));
     }
+    if (resolved) return null;
   }
   return null;
 }

@@ -969,7 +969,12 @@ test('POST /api/pr/describe fills the template\'s issue line with the run\'s iss
     await writeFile(join(betaRepo, '.github', 'pull_request_template.md'), '## What and why\n\nCloses #\n\n- [ ] Tests\n');
     gitIn('add', '.github');
     gitIn('commit', '-q', '-m', 'tpl');
-    stubForkRepo([]);
+    // The fork's remotes; the template lookup reads the real repository.
+    gitInfo.setRunner((cmd, args, o) => {
+      if (cmd === 'git' && args[0] === 'remote') return Promise.resolve({ ok: true, stdout: REMOTES_V, stderr: '', code: 0 });
+      if (cmd === 'git' && (args[0] === 'ls-tree' || args[0] === 'show')) return gitInfo.defaultRun(cmd, args, o);
+      return Promise.resolve({ ok: true, stdout: '', stderr: '', code: 0 });
+    });
     const seen = [];
     prDesc.setRunClaude(async (o) => { seen.push(o); return { text: '## What and why\nDoes x.\n\n- [ ] Tests' }; });
     await postDescribe({ projectKey: betaKey, id, baseBranch: 'main' });
