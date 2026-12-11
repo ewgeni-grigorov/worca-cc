@@ -39,6 +39,7 @@ import { paintWidget, paintButtonFace } from './widget-card.mjs';
 import { widgetsMode, readClosed, setClosed } from './widgets-layout.mjs';
 import { keepFocus } from './keep-focus.mjs';
 import { chatSubject } from '../feedback.mjs';
+import { CREATE_PR_FAILED } from '../ship-words.mjs';
 import { paintStatusDot, DONE_CHECK } from '../status-dot.mjs';
 import { icon } from '../icons.mjs';
 
@@ -55,8 +56,8 @@ const FOLLOWS_AFTER_MS = 400;
 /** How long a run's anchor stays lit after a press on its name in the agents line. */
 const ANCHOR_LIT_MS = 1600;
 /** What a run card's status line loses to the column's width: the group's padding (9, each side) and
- *  the card's line and padding (1 + 25, each side). */
-const LINE_INSET = 2 * 9 + 2 * (1 + 25);
+ *  the card's line and padding (1 + 18, each side): a 306px column gives the line 250px, the card's content width. */
+const LINE_INSET = 2 * 9 + 2 * (1 + 18);
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 /** A follow the column can paint (C10's shape; a key and a run's kind: every follow is one run). */
 const goodFollow = (f) => isObj(f) && typeof f.key === 'string' && !!f.key && f.kind === 'run';
@@ -92,8 +93,9 @@ async function reasonOf(res) {
 
 /**
  * @param {{ fetch: Function, storage?: Storage|null, now?: () => number, runStore?: object|null, controls?: object|null,
- *   openFile: (run: string, path: string) => void, openRun: (ref: object) => void, openGroup: (id: string) => void,
+ *   openFile: (run: string, path: string, list?: object[]) => void, openRun: (ref: object) => void, openGroup: (id: string) => void,
  *   openAttachment: (threadId: string, att: object) => void, notify: (o: object) => void, pressTimeoutMs?: number }} deps
+ *   `openFile`'s `list`: the files a run's card counted (C8), when it has them;
  *   `pressTimeoutMs`: a press with no answer by then is said as failed (C12); `controls`: app.js's chatRunControls
  *   (resume, openShipIt, prHost), which a run card's actions call
  * @returns {{ mount(slots: object, ctx: object): { onSignal(frame), onFrame(frame), relayout(), reload(), sheetOpen(),
@@ -430,8 +432,15 @@ export function createChatWidgets({ fetch, storage = null, now = () => Date.now(
       }
     }
 
-    /** C11: a group's fold. The person's choice wins; else open while the run goes and folded once it ended. */
+    /** C11: a group's fold, its run's card's. The person's choice wins; else open while the run goes and folded once it
+     *  ended. */
     const foldedOf = (f) => (groupFold[f.key] === 'folded' ? true : groupFold[f.key] === 'open' ? false : !!f.ended);
+    /** Chat widgets fixes C13 (D12): the group's docked cards are hidden by the person's fold alone, never by the run's
+     *  end. */
+    const foldHides = (f) => groupFold[f.key] === 'folded';
+    /** A docked card no fold hides: one with a button that can be pressed. `busy` is not asked: the card would blink
+     *  away during its own press. */
+    const keepsShown = (view) => Array.isArray(view && view.buttons) && view.buttons.some((b) => isObj(b) && (b.state || 'ready') === 'ready');
 
     /** run → the key of the group a widget about it docks in: that run's own group. A widget about a run sequence is
      *  about several runs, so it docks nowhere. */
@@ -463,26 +472,49 @@ export function createChatWidgets({ fetch, storage = null, now = () => Date.now(
         },
         resume: () => { if (controls && typeof controls.resume === 'function') controls.resume(ref()); else openRun(ref()); },
         open: openIt,
-        createPr: () => { if (controls && typeof controls.openShipIt === 'function') controls.openShipIt(ref()); else openIt(); },
-        openFile: (path) => { const pid = ref().pipelineId; if (pid) openFile(pid, path); },
+        // The dialog answers how it ended: a failure is said, as the run's own Create PR says it; a Cancel is not.
+        createPr: async () => {
+          if (!controls || typeof controls.openShipIt !== 'function') { openIt(); return; }
+          let out = null;
+          try { out = await controls.openShipIt(ref()); } catch (e) { out = { opened: false, error: e && e.message ? e.message : String(e) }; }
+          if (!destroyed && isObj(out) && out.opened === false && out.error) say({ tone: 'err', title: CREATE_PR_FAILED, detail: String(out.error) });
+        },
+        // The files the card counted go on to the viewer, which steps through them (C8).
+        openFile: (path, list) => {
+          const pid = ref().pipelineId;
+          if (!pid) return;
+          if (Array.isArray(list) && list.length) openFile(pid, path, list);
+          else openFile(pid, path);
+        },
         viewPr: (href) => { if (href) { try { ctx.win.open(href, '_blank', 'noopener'); } catch { /* blocked */ } } },
         fold: () => { if (g.follow) foldGroup(g.follow); },
       };
     }
 
-    function paintGroup(g, f, folded) {
+    /** C9: whether a card of the group already opens a file of the run `f` stands for: a row of one of `views` whose
+     *  `opens.file.run` is one of its runs. Only the rows a view shows count (a row behind "+N more" does not). */
+    function opensRunFile(f, views) {
+      const ids = runFacts.runsOf(f);
+      return views.some((view) => isObj(view) && Array.isArray(view.rows) && view.rows.some((row) => isObj(row)
+        && isObj(row.opens) && isObj(row.opens.file) && ids.has(row.opens.file.run)));
+    }
+
+    /** `hides`: how many docked cards the fold hides now, or would hide (the fold's name and the folded row say it).
+     *  `fileTaken`: a card beside the run's already opens one of its files, so the run's card shows none (C9). */
+    function paintGroup(g, f, folded, hides, fileTaken = false) {
       const title = String(f.title ?? '');
       setAttr(g.el, 'aria-label', title);
       setAttr(g.el, 'data-key', f.key);
       setAttr(g.el, 'data-folded', String(folded));
-      const card = runFacts.cardOf(f);
+      const card = runFacts.cardOf(f, { fileTaken });
       // No facts yet: the card is its top row alone (the run's name, the fold).
-      g.card = paintRunCard(doc, g.card, card || {}, g.handlers, { now: now(), width: lineW, title, folded });
+      g.card = paintRunCard(doc, g.card, card || {}, g.handlers, { now: now(), width: lineW, title, folded, hides });
       if (g.el.firstChild !== g.card) g.el.insertBefore(g.card, g.el.firstChild);
       return card;
     }
 
-    /** A planning run's Plans card's view (D23): the plans it writes as rows, once one is known; else null. */
+    /** A planning run's Plans card's view (D23): the plans it writes as rows, once one is known; else null. A row whose
+     *  plan has a file opens it in the run `f.run` (C10). */
     function plansView(f) {
       if (f.plans !== true) return null;
       const p = runFacts.plansOf(f);
@@ -495,7 +527,8 @@ export function createChatWidgets({ fetch, storage = null, now = () => Date.now(
     function placePlans(f, view, hide, seenHere) {
       const key = JSON.stringify(view);
       let c = planCards.get(f.key);
-      const handlers = { fold: () => { if (plansFolded.has(f.key)) plansFolded.delete(f.key); else plansFolded.add(f.key); paint(); } };
+      const handlers = { open: (target) => openTarget(target),
+        fold: () => { if (plansFolded.has(f.key)) plansFolded.delete(f.key); else plansFolded.add(f.key); paint(); } };
       if (!c) {
         c = { el: paintWidget(doc, null, view, handlers), key };
         planCards.set(f.key, c);
@@ -579,14 +612,21 @@ export function createChatWidgets({ fetch, storage = null, now = () => Date.now(
         const folded = foldedOf(f);
         const mine = docked.get(f.key) || [];
         const plans = plansView(f);
-        const card = paintGroup(g, f, folded);
+        const personFold = foldHides(f);
+        // What a fold of the person's hides (C13): the Plans card and every docked card without a ready button. A run's
+        // end folds its card alone, so a group folded by it hides none now, and a press opens it.
+        const hideable = (plans ? 1 : 0) + mine.filter((w) => !keepsShown(views.get(w.id))).length;
+        // The views of the group's other cards, known before the run's card is painted: the docked widgets' and the
+        // Plans card's, whose rows open the plans' files (C10).
+        const fileTaken = opensRunFile(f, [...mine.map((w) => views.get(w.id)), plans]);
+        const card = paintGroup(g, f, folded, folded && !personFold ? 0 : hideable, fileTaken);
         groupCards.set(f.key, card || null);
         if (!firstGroup) firstGroup = { title: String(f.title ?? ''), state: card ? card.state : null };
         if (!seenG.has(f.key)) { seenG.add(f.key); ctx.announce(`Shown beside the chat: ${String(f.title ?? '')}`); }
         let prev = g.card;
         if (plans) {
           if (!firstView) firstView = plans;
-          const c = placePlans(f, plans, folded, seenHere);
+          const c = placePlans(f, plans, personFold, seenHere);
           if (prev.nextSibling !== c.el) g.el.insertBefore(c.el, prev.nextSibling);
           prev = c.el;
         } else if (planCards.has(f.key)) {
@@ -596,7 +636,7 @@ export function createChatWidgets({ fetch, storage = null, now = () => Date.now(
         for (const w of mine) {
           const view = views.get(w.id);
           if (!firstView) firstView = view;
-          const c = placeCard(w, view, folded, seenHere);
+          const c = placeCard(w, view, personFold && !keepsShown(view), seenHere);
           if (prev.nextSibling !== c.el) g.el.insertBefore(c.el, prev.nextSibling);
           prev = c.el;
         }
@@ -745,12 +785,24 @@ export function createChatWidgets({ fetch, storage = null, now = () => Date.now(
     const startedNew = (blocks) => Array.isArray(blocks) && blocks.some((b) => isObj(b) && b.kind === 'card' && b.state === 'started'
       && !shownFollows().some((f) => f.cardId === b.id));
 
-    /** A server frame (the host hands every one on): a run of this chat moved, a card of it started a run, or a run
-     *  sequence changed while the chat follows one (that frame names no chat). */
+    /** A server frame (the host hands every one on): a run of this chat moved, a card of it started a run, a run
+     *  sequence changed while the chat follows one, or a run settled or its pull request or watch moved (those frames
+     *  name no chat). */
     function onFrame(frame) {
       if (destroyed || !isObj(frame) || !thread || !wanted()) return;
       if (frame.type === 'run-groups-changed') {
         if (shownFollows().some((f) => f.sequence)) refollowSoon();   // a sequence's next run is a new follow
+        return;
+      }
+      // Chat widgets fixes C3: a run settled (its live id), or its pull request or watch moved: its card reads it again.
+      // A run of the chat may have ended, been archived or deleted: the follows are read again.
+      if (frame.type === 'pipelines-changed') {
+        if (shownFollows().length) refollowSoon();
+        if (frame.settledRunId) runFacts.again(String(frame.settledRunId));
+        return;
+      }
+      if (frame.type === 'run-pr-changed' || frame.type === 'pr-watch-changed') {
+        if (frame.pipelineId) runFacts.again(String(frame.pipelineId));
         return;
       }
       if (frame.threadId !== thread) return;

@@ -11,7 +11,11 @@
 // is at least --chat-thumb-min long, proportional above that, inset at rest and wider on hover. A chat with two widgets
 // that follows two runs (plan 02, 02-3; chat flow C10-C12): the column takes 320px, the chat head and the conversation's scrollbar run on past it, a chat following one working and one
 // finished run shows two run groups above the widgets, the working one first, the conversation keeps 480px, and the
-// head's Widgets button folds it to the chip above the composer and back.
+// head's Widgets button folds it to the chip above the composer and back. Two widgets docked under the finished run
+// (the tighter cards, 2026-12-11), in dark and in a light pass: every card is 288px wide and has no height floor, a long
+// name takes two lines, a one-line name sits where the design puts it, a docked card's left edge is its run card's, the
+// tie (a 1px line and a dot on each border) spans the 14px between them, 32px between runs, 40px buttons, a 50px folded
+// pill; and at 1440 a gallery of board 3's states, painted by the real painters into a fixture column.
 // The Chat home: the heading's top at 22% of the home's own height (22–28% of the content area), the stack top-aligned
 // and still across the feature tabs, no stacking context or containing block on the home, the same band at #design (the
 // home with Your designs open), the composer's menu fitting under it at its cap, and no home stack in the 360/440 px side column. The feature
@@ -181,13 +185,15 @@ try {
   const wg = store.createThread({ title: 'Layout: widgets' });
   store.appendMessage(wg.id, { role: 'user', text: 'Keep the plan beside the chat.' });
   store.appendMessage(wg.id, { role: 'assistant', status: 'done', text: 'Two cards beside the chat.' });
-  const wgIn = checkWidgetInput({ widgets: [
+  const WG_LOOSE = [
     { id: 'plan', title: 'Plan', rows: [{ label: 'Split the work', state: 'done' }, { label: 'Review the split', state: 'ask' }] },
     { id: 'notes', title: 'Notes', rows: [{ label: 'Keep the API stable' }, { label: 'Page with a cursor', value: 'later' }] },
-  ] });
+  ];
+  const wgIn = checkWidgetInput({ widgets: WG_LOOSE });
   if (wgIn.ok) writeWidgetList(wg.id, wgIn.widgets);
   const wgDoc = readWidgetDoc(wg.id);
-  const wgCount = wgDoc && Array.isArray(wgDoc.widgets) ? wgDoc.widgets.length : 0;
+  // The loose ones: the two widgets docked under the finished run come in a second write, once that run's id exists.
+  const wgCount = wgDoc && Array.isArray(wgDoc.widgets) ? wgDoc.widgets.filter((x) => !x.about).length : 0;
   check('the widget chat holds two widgets', wgCount === 2, JSON.stringify(wgDoc));
   if (wgCount < 2) await shutdown(1);
   // The widget chat also follows two runs (chat flow C10-C12), each its own run group above the widgets: the mock run
@@ -225,6 +231,19 @@ try {
   if (!donePid) await shutdown(1);
   store.linkRun(wg.id, { runId, pipelineId, status: 'running' });
   store.linkRun(wg.id, { runId: finished.runId, pipelineId: donePid, status: 'done' });
+  // Two widgets about the finished run (chat widgets fixes D11-D12): the column docks them under its card, 20px in and
+  // joined to it by one line, and they stay shown though the run's end folded its card. The first one's name is longer
+  // than its line (two lines, D10). The loose two are written again with them: the list is written whole.
+  const DOCKED_LONG = 'Check the login copy on every error page';
+  const wgDocked = checkWidgetInput({ widgets: [...WG_LOOSE,
+    { id: 'copy', title: DOCKED_LONG, about: { run: donePid }, rows: [{ label: 'Wrong password', state: 'done' }, { label: 'Locked account', state: 'ask' }] },
+    { id: 'follow-up', title: 'Follow-ups', about: { run: donePid }, rows: [{ label: 'Ship the copy', value: 'next' }, { label: 'Tell support', value: 'later' }] },
+  ] });
+  if (wgDocked.ok) writeWidgetList(wg.id, wgDocked.widgets);
+  const wgDoc2 = readWidgetDoc(wg.id);
+  const wgDockedCount = wgDoc2 && Array.isArray(wgDoc2.widgets) ? wgDoc2.widgets.filter((x) => x.about && x.about.run === donePid).length : 0;
+  check('the widget chat holds two widgets docked under the finished run', wgDocked.ok && wgDockedCount === 2, JSON.stringify(wgDocked.ok ? wgDoc2 : wgDocked.errors));
+  if (wgDockedCount < 2) await shutdown(1);
 
   // ---- chrome + cdp (verify-run-monitor-cdp.mjs). Scrollbars stay drawn: the proof measures classic ones.
   profile = await mkdtemp(path.join(tmpdir(), 'worca-chatlayout-profile-'));
@@ -448,6 +467,206 @@ try {
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: at.x, y: at.y, button: 'left', clickCount: 1 });
     return true;
   };
+  // The cards beside a chat (the tighter cards): each card's box, floor, corner, name and shown buttons; each run group's
+  // box, its run card and its docked cards, with the tie drawn on them (the card's ::before is the line, its head's
+  // ::before and ::after the dots: read from their computed boxes against the card's padding box, the head being static).
+  const STACK = `(() => {
+    const col = document.querySelector('[data-chat-page] > .chat-widgets');
+    if (!col) return null;
+    const px = (v) => parseFloat(v) || 0;
+    const R = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; };
+    const shown = (e) => !e.hidden && e.getClientRects().length > 0;
+    const card = (e) => {
+      const name = e.querySelector(':scope > :is(.chat-run-top, .chat-widget-head) :is(.chat-run-name, .chat-widget-name)');
+      const b = R(e), nb = name ? R(name) : null, lh = name ? px(getComputedStyle(name).lineHeight) : 0, cs = getComputedStyle(e);
+      const btns = [...e.querySelectorAll('.chat-run-acts > .chat-run-act, .chat-widget-btns > .btn')].filter(shown).map((x) => R(x).h);
+      return { kind: e.matches('.chat-run-card') ? 'run' : 'widget', folded: e.hasAttribute('data-folded'), empty: e.hasAttribute('data-empty'),
+        minH: cs.minHeight, corner: px(cs.borderTopLeftRadius), btns,
+        name: name ? name.textContent : '', nameTop: nb ? nb.t - b.t : null, lines: nb && lh ? Math.round(nb.h / lh) : 0, ...b };
+    };
+    const tie = (e) => {
+      const s = getComputedStyle(e), b = R(e);
+      const pb = { l: b.l + px(s.borderLeftWidth), t: b.t + px(s.borderTopWidth) };
+      const pseudo = (el, which) => { const p = el ? getComputedStyle(el, which) : null; return !p || p.content === 'none' || p.display === 'none' ? null : p; };
+      const box = (p) => (p ? { l: pb.l + px(p.left), r: pb.l + px(p.left) + px(p.width), t: pb.t + px(p.top), b: pb.t + px(p.top) + px(p.height),
+        events: p.pointerEvents, borders: px(p.borderTopWidth) + px(p.borderLeftWidth), shadow: p.boxShadow } : null);
+      const head = e.querySelector(':scope > .chat-widget-head');
+      return { line: box(pseudo(e, '::before')), up: box(pseudo(head, '::before')), down: box(pseudo(head, '::after')), after: !!pseudo(e, '::after') };
+    };
+    const groups = [...col.querySelectorAll(':scope > .chat-run-group')].filter(shown).map((g) => {
+      const rc = g.querySelector(':scope > section.chat-run-card');
+      return { ...R(g), card: rc ? card(rc) : null,
+        docked: [...g.querySelectorAll(':scope > section.chat-widget')].filter(shown).map((e) => ({ ...card(e), ...tie(e) })) };
+    });
+    return { mode: document.querySelector('[data-chat-page]').dataset.widgets, scheme: getComputedStyle(document.documentElement).colorScheme,
+      cards: [...col.querySelectorAll('section.chat-run-card, section.chat-widget')].filter(shown).map(card),
+      loose: [...col.querySelectorAll(':scope > section.chat-widget')].filter(shown).map(R), groups };
+  })()`;
+  // Every shown card has its facts and a box: a run card with no facts yet is still being painted.
+  const STACK_READY = `(() => { const col = document.querySelector('[data-chat-page] > .chat-widgets'); if (!col) return false;
+    const cards = [...col.querySelectorAll('section.chat-run-card, section.chat-widget')].filter((e) => !e.hidden && e.getClientRects().length);
+    return cards.length > 0 && cards.every((e) => !e.hasAttribute('data-empty') && e.getBoundingClientRect().height > 0); })()`;
+  // Where a one-line name's top sits in its card (board 1): the card's 1px line and its padding, the name at the top of
+  // its line. A widget card's 14px (open or folded), an open run card's 16px; a folded run's 20px line is centred in
+  // its 50px pill (15px).
+  const NAME_TOP = { open: 15, run: 17 };
+  const nameTopOf = (c) => (c.kind === 'run' && !c.folded ? NAME_TOP.run : NAME_TOP.open);
+  const stackChecks = async (w, theme) => {
+    const tag = `${w}px widgets, ${theme}`;
+    await until(STACK_READY, 10000);
+    const s = await ev(STACK);
+    if (!s) { check(`${tag}: the widgets column is drawn`, false, 'no .chat-widgets'); return; }
+    check(`${tag}: the column stays in column mode`, s.mode === 'column', JSON.stringify({ mode: s.mode }));
+    if (theme === 'light') check(`${tag}: the light pass draws in light`, s.scheme === 'light', s.scheme);
+    check(`${tag}: every card is 288px wide: the run cards, the docked cards and the loose cards`,
+      s.cards.length >= 5 && s.cards.every((c) => near(c.w, 288, 0.5)), JSON.stringify(s.cards.map((c) => ({ name: c.name, w: c.w }))));
+    const open = s.cards.filter((c) => !c.folded && !c.empty);
+    check(`${tag}: no open card has a height floor`, open.length >= 3 && open.every((c) => c.minH === 'auto' || parseFloat(c.minH) === 0),
+      JSON.stringify(open.map((c) => ({ name: c.name, minH: c.minH, h: c.h }))));
+    const long = s.cards.find((c) => c.name === DOCKED_LONG);
+    check(`${tag}: a long name shows two lines`, !!long && long.lines === 2, JSON.stringify(long || s.cards.map((c) => c.name)));
+    const off = s.cards.filter((c) => c.lines === 1).map((c) => ({ name: c.name, at: c.nameTop, want: nameTopOf(c), h: c.h }));
+    check(`${tag}: a one-line name's top is where the design puts it`, off.length >= 3 && off.every((c) => near(c.at, c.want, 0.5)),
+      JSON.stringify(off.filter((c) => !near(c.at, c.want, 0.5))));
+    const btns = s.cards.flatMap((c) => c.btns);
+    check(`${tag}: every card button is 40px high`, btns.length >= 1 && btns.every((h) => near(h, 40, 0.5)), JSON.stringify(btns));
+    const pills = s.cards.filter((c) => c.kind === 'run' && c.folded);
+    check(`${tag}: the folded run is a 50px pill`, pills.length >= 1 && pills.every((c) => near(c.h, 50, 0.5) && c.corner >= c.h / 2),
+      JSON.stringify(pills.map((c) => ({ name: c.name, h: c.h, corner: c.corner }))));
+    const g = s.groups.find((x) => x.docked.length === 2);
+    check(`${tag}: the finished run's group holds its two docked cards, the working run's none`,
+      s.groups.length === 2 && !!g && s.groups.filter((x) => x.docked.length).length === 1, JSON.stringify(s.groups.map((x) => ({ card: x.card && x.card.name, docked: x.docked.map((d) => d.name) }))));
+    if (!g || !g.card) return;
+    const [d0, d1] = g.docked;
+    check(`${tag}: a docked card's left edge is its run card's left edge`, g.docked.every((d) => near(d.l, g.card.l, 0.5) && near(d.r, g.card.r, 0.5)),
+      JSON.stringify({ card: [g.card.l, g.card.r], docked: g.docked.map((d) => [d.l, d.r]) }));
+    // The tie: from the card above's lower edge to this card's upper edge, 1px wide, 31px in from their left edge.
+    const above = [g.card, d0];
+    const lineOk = (d, i) => !!d.line && !d.after && near(d.line.l - d.l, 31, 0.5) && near(d.line.r - d.line.l, 1, 0.01)
+      && near(d.line.t, above[i].b, 0.5) && near(d.line.b, d.t, 0.5) && d.line.events === 'none' && d.line.borders === 0 && d.line.shadow === 'none';
+    check(`${tag}: the tie: a 1px line spans the 14px between a docked card and the card above, 31px in from their left edge`,
+      g.docked.every(lineOk), JSON.stringify(g.docked.map((d, i) => ({ d: [d.l, d.t], above: above[i].b, line: d.line, after: d.after }))));
+    // Each dot's centre on the middle of the 1px border it sits on (the card above's lower line, this card's upper line),
+    // and on the line's own middle.
+    const mid = (b) => ({ x: (b.l + b.r) / 2, y: (b.t + b.b) / 2 });
+    const dotsOk = (d, i) => !!d.up && !!d.down && !!d.line && [d.up, d.down].every((x) => near(x.r - x.l, 5, 0.01) && near(x.b - x.t, 5, 0.01)
+      && near(mid(x).x, mid(d.line).x, 0.5) && x.events === 'none' && x.borders === 0)
+      && near(mid(d.up).y, above[i].b - 0.5, 0.5) && near(mid(d.down).y, d.t + 0.5, 0.5);
+    check(`${tag}: the tie's dots sit on the two borders it joins`, g.docked.every(dotsOk),
+      JSON.stringify(g.docked.map((d, i) => ({ up: d.up && mid(d.up), down: d.down && mid(d.down), line: d.line && mid(d.line), above: above[i].b, top: d.t }))));
+    const [g0, g1] = s.groups;
+    const gaps = { runs: g1.t - g0.b, toLoose: s.loose.length ? s.loose[0].t - g1.b : null, inRun: [d0.t - g.card.b, d1.t - d0.b] };
+    check(`${tag}: the space between two runs is 32px, inside a run 14px`,
+      near(gaps.runs, 32, 0.5) && gaps.toLoose != null && near(gaps.toLoose, 32, 0.5) && gaps.inRun.every((x) => near(x, 14, 0.5)), JSON.stringify(gaps));
+  };
+  // Board 3's states (the tighter cards), at 1440 in dark and in light: the real painters (chat/run-card-view.mjs,
+  // chat/widget-card.mjs) paint fixture cards into a fixture column the real stylesheet styles, three columns side by side.
+  const GALLERY = `(async () => {
+    document.getElementById('cdp-gallery')?.remove();
+    const { paintRunCard } = await import('/chat/run-card-view.mjs');
+    const { paintWidget } = await import('/chat/widget-card.mjs');
+    const host = document.createElement('div');
+    host.id = 'cdp-gallery';
+    host.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;gap:24px;padding:16px;overflow:auto;background:var(--panel)';
+    const column = () => {
+      const page = document.createElement('div');
+      page.className = 'chat-page';
+      page.dataset.widgets = 'column';
+      page.style.cssText = 'position:static;display:block;height:auto;min-height:0;width:auto;flex:none;background:none';
+      const aside = document.createElement('aside');
+      aside.className = 'chat-widgets';
+      aside.style.cssText = 'margin:0;overflow:visible';
+      page.append(aside);
+      host.append(page);
+      return aside;
+    };
+    const FILE = '10-12-26-tracker-runs-chat-outside-review.md';
+    const run = (aside, card, opts = {}) => {
+      const g = document.createElement('div');
+      g.className = 'chat-run-group';
+      const el = paintRunCard(document, null, card, {}, { now: Date.now(), width: 250, title: opts.title || 'Tracker runs mark the chat as outside', ...opts });
+      el.dataset.fixture = opts.fixture;
+      g.append(el);
+      aside.append(g);
+      return g;
+    };
+    const ROWS = [['Plan the change', 'done'], ['Write the tests', 'done'], ['Build the change', 'work'], ['Review', 'todo'], ['Ship', 'todo']];
+    const cols = [column(), column(), column()];
+    run(cols[0], { state: 'merged', word: 'Merged into feat/chat-flow', short: 'Merged', sub: 'PR #1913', prRef: 'PR #1913',
+      changes: { files: 14, added: 684, removed: 20 }, clock: { ms: 1862000 }, line: null,
+      file: { path: 'docs/' + FILE, name: FILE, more: 2 }, result: { act: { id: 'view-pr', label: 'View PR', href: 'https://example.invalid/pull/1913' } } },
+    { fixture: 'merged' });
+    run(cols[0], { state: 'done', word: 'Done', short: 'Done', sub: 'all 3 steps passed', clock: { ms: 905000 }, line: null }, { fixture: 'done' });
+    run(cols[0], { state: 'ready', word: 'Ready to ship', short: 'Ready', sub: 'all 3 steps passed', changes: { files: 9, added: 412, removed: 88 },
+      clock: { ms: 1204000 }, line: null, result: { act: { id: 'create-pr', label: 'Create PR' } } }, { fixture: 'ready' });
+    run(cols[1], { state: 'failed', word: 'Failed at Review', short: 'Failed', sub: 'task 3 of 5', clock: { ms: 2412000 }, line: null,
+      wait: { kind: 'failed', title: 'npm test exited 1', text: '3 tests failed in test/login.test.mjs', act: { id: 'open', label: 'Open' } } }, { fixture: 'failed' });
+    run(cols[1], { state: 'needs-you', word: 'Waiting for your answer', short: 'Needs you', sub: '1 question', clock: { ms: 312000, since: Date.now() }, line: null,
+      wait: { kind: 'ask', title: 'Plan asks', text: 'Which database should the sessions use?', act: { id: 'answer', label: 'Answer' } } }, { fixture: 'ask' });
+    // A 40-character branch: the detail goes whole to its own line and gives way there.
+    run(cols[1], { state: 'merged', word: 'Merged into feature/the-tracker-runs-mark-chat-outside', short: 'Merged', sub: '', line: null }, { fixture: 'long' });
+    const tasks = run(cols[2], { state: 'working', word: 'Building', short: 'Working', sub: 'task 3 of 5', clock: { ms: 0, since: Date.now() - 95000 }, line: null },
+      { fixture: 'working' });
+    const view = (id, title, rows, extra = {}) => ({ id, title, sub: '', folded: false, rows, more: 0, moreOpens: null, buttons: [], ...extra });
+    const tasksView = view('tasks', 'Tasks', ROWS.map(([text, mark]) => ({ mark, text, end: '', child: false, opens: null, piece: null })), { hero: { kind: 'count', done: 2, total: 5, segs: ['done', 'done', 'work', 'todo', 'todo'] } });
+    const t = paintWidget(document, null, tasksView, {});
+    t.dataset.fixture = 'tasks';
+    tasks.append(t);
+    const filesView = view('files', 'Files', [FILE, 'notes-on-the-tracker.md'].map((text) => ({ mark: 'file', text, end: '', child: false,
+      opens: { file: 'docs/' + text }, piece: null })), { hero: { kind: 'files', n: 2 } });
+    const fw = paintWidget(document, null, filesView, {});
+    fw.dataset.fixture = 'files';
+    tasks.append(fw);
+    const folded = run(cols[2], { state: 'merged', word: 'Merged into main', short: 'Merged', sub: '', line: null }, { fixture: 'folded', folded: true, hides: 1, title: 'Folded run with a long name that does not fit its pill' });
+    const kept = paintWidget(document, null, view('ship', 'Ship the copy', [{ mark: 'done', text: 'Copy written', end: '', child: false, opens: null, piece: null }],
+      { folded: true, buttons: [{ id: 'ship', label: 'Ship it', state: 'ready' }] }), {});
+    kept.dataset.fixture = 'kept';
+    folded.append(kept);
+    document.body.append(host);
+    await document.fonts.ready;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const R = (e) => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; };
+    const shown = (e) => !!e && !e.hidden && e.getClientRects().length > 0;
+    const out = {};
+    for (const el of host.querySelectorAll('[data-fixture]')) {
+      const word = el.querySelector('.chat-run-word'), sub = el.querySelector('.chat-run-sub'), facts = el.querySelector('.chat-run-change');
+      const tail = el.querySelector('.chat-run-file-tail, .chat-widget-text-tail');
+      out[el.dataset.fixture] = { ...R(el),
+        word: shown(word) ? { ...R(word), size: getComputedStyle(word).fontSize } : null, sub: shown(sub) ? { ...R(sub), sw: sub.scrollWidth, cw: sub.clientWidth, text: sub.textContent } : null,
+        facts: shown(facts) ? R(facts) : null,
+        tail: shown(tail) ? { text: tail.textContent, sw: tail.scrollWidth, cw: tail.clientWidth, ...R(tail) } : null,
+        btns: [...el.querySelectorAll('.chat-run-acts > .chat-run-act, .chat-widget-btns > .btn')].filter(shown).map((b) => R(b).h),
+        segs: [...el.querySelectorAll('.chat-widget-seg')].filter(shown).map((x) => R(x).h) };
+    }
+    return out;
+  })()`;
+  const galleryChecks = async (w, theme) => {
+    const tag = `${w}px widget states (board 3), ${theme}`;
+    const g = await ev(GALLERY);
+    const all = Object.entries(g || {});
+    check(`${tag}: every fixture card is drawn`, all.length === 11, JSON.stringify(Object.keys(g || {})));
+    check(`${tag}: every card is 288px wide`, all.length > 0 && all.every(([, c]) => near(c.w, 288, 0.5)), JSON.stringify(all.map(([k, c]) => [k, c.w])));
+    // One line: the detail stands right of the word, inside the word's 28px line box (the two share a baseline, so their
+    // tops are about 8px apart).
+    const line = ['merged', 'done', 'failed'].map((k) => [k, g[k]]);
+    check(`${tag}: the word is 22px and on one line with its detail (merged, done, failed)`,
+      line.every(([k, c]) => c && c.word && c.word.size === '22px' && near(c.word.h, 28, 0.5) && c.sub && c.sub.t >= c.word.t - 0.5 && c.sub.b <= c.word.b + 0.5 && c.sub.l > c.word.r),
+      JSON.stringify(line));
+    const long = g.long;
+    check(`${tag}: a 40-character branch: the detail is on its own line and ends in an ellipsis`,
+      !!long && !!long.word && !!long.sub && long.sub.t >= long.word.b - 0.5 && long.sub.sw > long.sub.cw && long.h < 200, JSON.stringify(long));
+    const facts = ['merged', 'ready'].map((k) => [k, g[k] && g[k].facts]);
+    check(`${tag}: the facts line is one 18px line`, facts.every(([, f]) => f && near(f.h, 18, 0.5)), JSON.stringify(facts));
+    const tails = ['merged', 'files'].map((k) => [k, g[k] && g[k].tail]);
+    check(`${tag}: the file tail "-review.md" is wholly visible`, tails.every(([, t]) => t && t.text === '-review.md' && t.sw === t.cw), JSON.stringify(tails));
+    const btns = all.flatMap(([, c]) => c.btns);
+    check(`${tag}: buttons are 40px`, btns.length >= 4 && btns.every((h) => near(h, 40, 0.5)), JSON.stringify(all.map(([k, c]) => [k, c.btns])));
+    check(`${tag}: the folded run is 50px high`, !!g.folded && near(g.folded.h, 50, 0.5), JSON.stringify(g.folded));
+    check(`${tag}: segs are 4px`, !!g.tasks && g.tasks.segs.length === 5 && g.tasks.segs.every((h) => near(h, 4, 0.01)) && g.files.segs.length === 0,
+      JSON.stringify({ tasks: g.tasks && g.tasks.segs, files: g.files && g.files.segs }));
+    await shot(`${LABEL}-widget-states-${theme}.png`);
+    await ev(`document.getElementById('cdp-gallery')?.remove(); 1`);
+  };
   let n = 0;
   for (const w of WIDTHS) {
     for (const [t, id, ready] of THREADS) {
@@ -539,6 +758,8 @@ try {
         check(`${w}px ${t}: a chat following one working and one finished run shows two run groups first, the working one open, the finished one folded`,
           w0.groups.length === 2 && w0.groups[0].first && w0.groups.every((g) => g.card) && !w0.groups[0].folded && w0.groups[1].folded, JSON.stringify(w0.groups));
         check(`${w}px ${t}: the conversation keeps at least 480px beside the widgets`, w0.convoW >= 480, JSON.stringify(w0));
+        await stackChecks(w, 'dark');
+        if (w === 1440) await galleryChecks(w, 'dark');
         const pressed = await pressToggle();
         const folded = pressed && await until(`document.querySelector('[data-chat-page]').dataset.widgets === 'chip'`);
         await settle(`${w} ${t} chip`);
@@ -556,6 +777,13 @@ try {
         await settle(`${w} ${t} column`);
         const w2 = await ev(WIDGETS);
         check(`${w}px ${t}: a second press brings the column back`, !!back && w2.mode === 'column' && near(w2.take, 320, 0.5) && !w2.chip, JSON.stringify(w2));
+        // The light pass: the same cards, the same rules, drawn in light (the tie is --cwg-mid in both).
+        await ev(`document.documentElement.setAttribute('data-theme','light'); 1`);
+        await settle(`${w} ${t} light`); await sleep(250); await settle(`${w} ${t} light`);
+        await stackChecks(w, 'light');
+        await shot(`${LABEL}-${t}-${w}-light.png`);
+        if (w === 1440) await galleryChecks(w, 'light');
+        await ev(`document.documentElement.setAttribute('data-theme','dark'); 1`);
       }
       if (t === 'cards') {
         // Scroll up the way a reader does (a wheel over the transcript), so the panel unpins and shows the pill.

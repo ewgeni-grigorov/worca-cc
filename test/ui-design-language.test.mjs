@@ -38,10 +38,10 @@ const TOKEN = /^(?:var\(--r-(?:xs|sm|md|lg|pill|card|ctrl|widget)\)|0|inherit)$/
 // Knobs: .wz .tog::after. Spinners: the busy::after rings. Radios: .qopt::before (the pick-one option mark).
 const ROUND = /dot|\bava\b|-ava\b|avatar|person-ini|knob|switch::after|tog::after|spin|busy::after|\bled\b|radio|status-word::before|nav-rollup|tl-mark\.is-open|tl-pr-start|hd-base-pill::before|rg-td|kicker::before|npip|nwarn|mdl-st::before|qopt::before|rom-run\.is-lit::before/;
 
-test('radius tokens (decided 2026-10-19): xs 4, sm 6, md 8, lg 12, pill; card = md, ctrl = sm; the chat widget card\'s 36 (2026-12-09)', () => {
+test('radius tokens (decided 2026-10-19): xs 4, sm 6, md 8, lg 12, pill; card = md, ctrl = sm; the chat widget card\'s 28 (2026-12-11)', () => {
   const root = ALL.find((r) => r.sel === ':root').body;   // the first :root (line 14) is the token block
   for (const re of [/--r-xs:4px;/, /--r-sm:6px;/, /--r-md:8px;/, /--r-lg:12px;/, /--r-pill:999px;/,
-    /--r-card:var\(--r-md\);/, /--r-ctrl:var\(--r-sm\);/, /--r-widget:36px;/]) assert.match(root, re);
+    /--r-card:var\(--r-md\);/, /--r-ctrl:var\(--r-sm\);/, /--r-widget:28px;/]) assert.match(root, re);
   assert.doesNotMatch(root, /--r-xl:/, 'no 20px corner: the run group beside a chat lost its outline (2026-12-07)');
 });
 
@@ -436,7 +436,7 @@ test('no bordered box inside a bordered card (B2)', () => {
   assert.match(ov.body, /border:0;/);
 });
 
-test('chat widgets: square cards (redesign 2026-12-09) — one soft shadow on the two card rules (--shadow-widget), a 1px line, the 36px corner, 340px at least, --panel on a --panel column, quiet 13px titles', () => {
+test('chat widgets: square cards (redesign 2026-12-09, tighter 2026-12-11) — one soft shadow on the two card rules (--shadow-widget), a 1px line, the 28px corner, as tall as what they hold, --panel on a --panel column, quiet 13px titles', () => {
   // docs/design-system.md › Chat widgets: the cards beside a chat have a look of their own, stated there and pinned here.
   const widget = ALL.filter((r) => splitTop(r.sel).some((s) => /\.chat-widgets?(?![\w-])|\.chat-widget-|\.chat-run-|\.chat-cells?(?![\w-])|\.chat-piece-/.test(s)));
   assert.ok(widget.length > 40, 'the part is in style.css');
@@ -449,11 +449,15 @@ test('chat widgets: square cards (redesign 2026-12-09) — one soft shadow on th
     const card = ALL.find((r) => r.sel === sel && !r.media);
     assert.match(card.body, /border-radius:var\(--r-widget\);/, sel);
     assert.match(card.body, /background:var\(--panel\);/, sel);
-    assert.match(card.body, /min-height:340px;/, sel);
-    assert.match(card.body, /padding:23px 25px;/, sel);
+    assert.doesNotMatch(card.body, /(?:^|;)(?:min-height|height):/, `${sel}: no floor, as tall as what it holds`);
+    assert.match(card.body, sel === '.chat-widget' ? /(?:^|;)padding:14px 18px;/ : /(?:^|;)padding:16px 18px;/, sel);
     assert.match(card.body, /(?:^|;)border:1px solid var\(--line-2\);/, `${sel} is drawn by its line`);
     assert.match(card.body, /(?:^|;)box-shadow:var\(--shadow-widget\);/, `${sel} casts the cards' shadow`);
   }
+  // No heights (the tighter cards, D2): no height token, and no rule keys a card on a size.
+  const rootTokens = ALL.find((r) => r.sel === ':root').body;
+  assert.doesNotMatch(rootTokens, /--h-widget-/);
+  assert.deepEqual(widget.filter((r) => r.sel.includes('[data-size=')).map((r) => r.sel), []);
   assert.match(ALL.find((r) => r.sel === '.chat-widgets' && !r.media).body, /background:var\(--panel\);/, 'no ground of another colour behind the cards (the owner\'s call)');
   for (const sel of ['.chat-widget-title', '.chat-run-title']) {
     const title = ALL.find((r) => r.sel === sel && !r.media);
@@ -598,11 +602,11 @@ test('the guide exists with Foundations, Components, Patterns and Do and don\'t'
   for (const h of ['## Foundations', '## Components', '## Patterns', '## Do and don\'t']) assert.ok(g.includes(`\n${h}\n`), h);
 });
 
-test('the guide\'s corner table is the :root radius set, 4/6/8/12, the chat widget card\'s 36, and nothing else', () => {
+test('the guide\'s corner table is the :root radius set, 4/6/8/12, the chat widget card\'s 28, and nothing else', () => {
   const g = readFileSync(GUIDE, 'utf8');
   const root = ALL.find((r) => r.sel === ':root').body;
   const rows = guideRows(g, /^\| `(--r-(?:xs|sm|md|lg|xl|widget))` \| (\d+px) \|/gm);
-  assert.deepEqual(rows.map(([, v]) => v), ['4px', '6px', '8px', '12px', '36px']);
+  assert.deepEqual(rows.map(([, v]) => v), ['4px', '6px', '8px', '12px', '28px']);
   for (const [tok, v] of rows) assert.match(root, new RegExp(`${tok}:${v};`), `${tok} is ${v} in style.css`);
   // No other radius token anywhere in style.css (--r-pill is the switch track; --r-card / --r-ctrl are aliases).
   const own = ALL.flatMap((r) => decls(r.body, '--r-[\\w-]+').map(([p, v]) => [p, v, r]))

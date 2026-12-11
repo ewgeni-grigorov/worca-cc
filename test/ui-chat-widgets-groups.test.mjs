@@ -34,10 +34,15 @@ const ENDED = follow({ key: `run:${Q}`, run: Q, liveId: null, title: 'Fix the lo
 const memberF = (position, over = {}) => follow({ key: `seq:${SEQ}:${position}`, run: M, liveId: null, sequence: SEQ, title: 'Roles',
   origin: 'sequence', cardId: null, ...over });
 
-/** A live snapshot as app.js askRunSnapshot gives it. */
-const held = (runId, pipelineId, run, over = {}) => ({ source: 'live', runId, pipelineId, title: 'Team invites', projectKey: null,
-  workspaceId: null, projectDir: '/w/app', status: run.status, pendingQuestion: run.pendingQuestion || null,
-  terminal: ['done', 'stopped', 'error'].includes(run.status), branch: 'feat/invites', run, ...over });
+/** A live snapshot as app.js askRunSnapshot gives it. A run that ended settled long ago (its `settled` flag, set by the
+ *  hello or the settle frame) unless the case says otherwise (`run.settled: false`): its card is the tab's copy. */
+const held = (runId, pipelineId, run, over = {}) => {
+  const ended = ['done', 'stopped', 'error'].includes(run.status);
+  const r = ended && run.settled === undefined ? { ...run, settled: true } : run;
+  return { source: 'live', runId, pipelineId, title: 'Team invites', projectKey: null,
+    workspaceId: null, projectDir: '/w/app', status: r.status, pendingQuestion: r.pendingQuestion || null,
+    terminal: ended, branch: 'feat/invites', run: r, ...over };
+};
 const ASKING = { ...moment(3), pendingQuestion: { id: 'q1', nodeId: 'n_plan', kind: 'question', questions: [{ question: 'Which database?' }] } };
 
 function store(snaps = []) {
@@ -63,7 +68,7 @@ const cardOf = (g) => g.querySelector(':scope > section.chat-run-card');
 /** A group's fold: the top row of its run card, the run's name. */
 const foldOf = (g) => g.querySelector(':scope > section.chat-run-card > .chat-run-top > h3.chat-run-title > button.chat-run-fold');
 /** Which of a run card's parts under its top row are hidden: the state's word, the sub-line, the status line, the foot. */
-const UNDER = ['.chat-run-word', '.chat-run-sub', '.chat-run-line', '.chat-run-foot'];
+const UNDER = ['.chat-run-state', '.chat-run-change', '.chat-run-line', '.chat-run-foot'];
 const hiddenUnder = (card) => UNDER.map((sel) => card.querySelector(sel).hidden);
 /** The old head's parts: a group has none of them. */
 const OLD_HEAD = '.chat-run-group-head, .chat-run-group-names, .chat-run-group-title, .chat-run-group-fold';
@@ -122,7 +127,7 @@ function rig({ docs = {}, follows = {}, snaps = [], other = () => null, post = (
   };
   const host = createChatWidgets({
     fetch, storage: null, now, runStore, controls,
-    openFile: (run, path) => opened.push(['file', run, path]),
+    openFile: (run, path, ...list) => opened.push(['file', run, path, ...list]),
     openRun: (ref) => opened.push(['run', ref]),
     openGroup: (id) => opened.push(['group', id]),
     openAttachment: () => {},
@@ -267,7 +272,7 @@ test('folded, the docked widgets are hidden and nothing in the card names them',
   assert.equal(g.firstElementChild, card, 'and stays first: the widgets that came after it dock under it');
   // Folded, the card is one row: the state's mark, the run's name and the state's short word.
   assert.equal(card.dataset.folded, 'true', 'the card folds with its group');
-  assert.deepEqual(hiddenUnder(card), [true, true, true, true], 'no word, no sub-line, no status line, no foot');
+  assert.deepEqual(hiddenUnder(card), [true, true, true, true], 'no state line, no facts line, no status line, no foot');
   assert.equal(card.querySelector('.chat-run-time').hidden, true, 'no clock');
   assert.equal(card.querySelector('.chat-run-mark').hidden, false);
   assert.equal(card.querySelector('.chat-run-mark > .status-dot').dataset.state, 'working', 'the run\'s state as a mark');
@@ -277,7 +282,8 @@ test('folded, the docked widgets are hidden and nothing in the card names them',
   assert.deepEqual(r.said, ['Shown beside the chat: Team invites'], 'a hidden docked widget is not said');
   const fold = foldOf(g);
   assert.equal(fold.getAttribute('aria-expanded'), 'false');
-  assert.equal(fold.getAttribute('aria-label'), 'Unfold Team invites');
+  assert.equal(fold.getAttribute('aria-label'), 'Unfold Team invites and its 2 cards', 'the fold says how many cards it hides');
+  assert.equal(card.querySelector('.chat-run-hides').textContent, '+2');
   // Opened: the docked widgets show, and the card is whole again.
   r.click(fold);
   await settle();
@@ -285,9 +291,9 @@ test('folded, the docked widgets are hidden and nothing in the card names them',
   assert.deepEqual([...g.querySelectorAll(':scope > section.chat-widget')].map((s) => s.hidden), [false, false]);
   assert.equal(foldOf(g), fold, 'the same button: the card is repainted in place');
   assert.equal(fold.getAttribute('aria-expanded'), 'true');
-  assert.equal(fold.getAttribute('aria-label'), 'Fold Team invites');
+  assert.equal(fold.getAttribute('aria-label'), 'Fold Team invites and its 2 cards');
   assert.equal(card.hasAttribute('data-folded'), false);
-  assert.deepEqual(hiddenUnder(card), [false, false, false, false], 'the word, the sub-line, the status line and the foot are back');
+  assert.deepEqual(hiddenUnder(card), [false, true, false, false], 'the state line, the status line and the foot are back (a live run has no facts line)');
   assert.equal(card.querySelector('.chat-run-word').textContent, 'Building');
   assert.equal(card.querySelector('.chat-run-mark').hidden, true, 'open: the word says the state, no mark');
   assert.equal(card.querySelector('.chat-run-short').hidden, true);
@@ -402,7 +408,8 @@ test('the group is named "Team invites": it has no head of its own, its card is 
   assert.deepEqual([...h3.children].map((n) => `${n.tagName.toLowerCase()}.${n.className}`), ['button.chat-run-fold'], 'the heading is the fold');
   const fold = foldOf(g);
   assert.deepEqual([...fold.children].map((n) => n.className.split(' ').at(-1)),
-    ['chat-run-mark', 'chat-run-name', 'chat-run-short', 'chat-run-chev'], 'the mark, the name, the short word and the chevron');
+    ['chat-run-mark', 'chat-run-name', 'chat-run-short', 'chat-run-hides', 'chat-run-chev'],
+    'the mark, the name, the short word, the count of the cards it hides and the chevron');
   assert.equal(fold.querySelector('.chat-run-name').textContent, 'Team invites');
   assert.equal(fold.querySelectorAll('svg').length - fold.querySelectorAll('.chat-run-mark svg').length, 1, 'the chevron is its one icon: no folder icon');
   assert.ok(fold.querySelector('.chat-run-chev svg'));
@@ -540,7 +547,7 @@ test('a run the column knows no facts of yet shows its card\'s top row alone (da
   r2.handle.destroy();
 });
 
-test('the run line is handed the column\'s width less 70 (the group\'s 9 and the card\'s 26, each side)', async () => {
+test('the run line is handed the column\'s width less 56 (the group\'s 9 and the card\'s 19, each side)', async () => {
   const r = rig({ docs: { [A]: doc0([]) }, follows: { [A]: [follow()] }, snaps: [held('r7', P, moment(3))] });
   const cw = { v: 0 };
   Object.defineProperty(r.column, 'clientWidth', { get: () => cw.v, configurable: true });
@@ -556,24 +563,24 @@ test('the run line is handed the column\'s width less 70 (the group\'s 9 and the
     r.handle.relayout();
     return card.querySelector('.chat-run-line .rl').getAttribute('data-dense');
   };
-  assert.equal(dense(70 + 8 * n), '0', `${8 * n}px for the line: 8px a stop`);
-  assert.equal(dense(70 + 8 * n - 1), '1', 'one pixel less');
-  assert.equal(dense(70 + 4 * n), '1');
-  assert.equal(dense(70 + 4 * n - 1), '2', 'under 4px a stop');
-  assert.equal(dense(71), '2', 'one pixel is left for the line');
-  assert.equal(dense(288), '0', 'the square card\'s own width: 218px for the line');
+  assert.equal(dense(56 + 8 * n), '0', `${8 * n}px for the line: 8px a stop`);
+  assert.equal(dense(56 + 8 * n - 1), '1', 'one pixel less');
+  assert.equal(dense(56 + 4 * n), '1');
+  assert.equal(dense(56 + 4 * n - 1), '2', 'under 4px a stop');
+  assert.equal(dense(57), '2', 'one pixel is left for the line');
+  assert.equal(dense(288), '0', 'the card\'s own width: 232px for the line');
   // A column no wider than the insets leaves the line no width: nothing is painted for it.
   let reads = 0;
   const get = r.runStore.get;
   r.runStore.get = (id) => { reads += 1; return get(id); };
-  cw.v = 70;
+  cw.v = 56;
   r.handle.relayout();
-  assert.ok(reads > 0, '288 → 70: the width went');
+  assert.ok(reads > 0, '288 → 56: the width went');
   reads = 0;
-  cw.v = 54;
+  cw.v = 40;
   r.handle.relayout();
-  assert.equal(reads, 0, '70 and 54 are both no width: no paint');
-  cw.v = 71;
+  assert.equal(reads, 0, '56 and 40 are both no width: no paint');
+  cw.v = 57;
   r.handle.relayout();
   assert.ok(reads > 0, 'a pixel of width: painted again');
   r.handle.destroy();
@@ -828,6 +835,77 @@ test('the host hands each frame to every mounted column; a destroyed one takes n
   assert.equal(r.followsRead(), 2);
 });
 
+// Chat widgets fixes C2, C3: a run's settle, pull request and watch frames name no chat; each reads the run's card
+// again, so an ended run's card moves on with no new run frame.
+test('a settle, a pull request and a watch frame read the run\'s card again; the card says Done with no new run frame', async () => {
+  const RUN_Q = `/api/ask/runs/${Q}`;
+  const DROPPED = { source: 'main', feature: 'f', branchDeleted: { reason: 'unchanged', at: 'x' } };
+  let finishing = true;
+  const body = () => json(200, { state: { id: Q, title: 'Fix the login', projectKey: 'app-0001', target: 'project', ...moment(7), branch: DROPPED },
+    live: null, extras: null, finishing });
+  const r = rig({ docs: { [A]: doc0([]) }, follows: { [A]: [ENDED] }, other: (url) => (url === RUN_Q ? body() : null),
+    snaps: [held('r9', Q, { ...moment(7), settled: false }, { title: 'Fix the login' })] });
+  const reads = () => r.calls.filter((c) => c.method === 'GET' && c.url === RUN_Q).length;
+  r.handle.relayout();
+  await settle();
+  assert.equal(reads(), 1);
+  const short = () => r.group(`run:${Q}`).querySelector('.chat-run-short').textContent;
+  assert.equal(short(), 'Finishing');
+  finishing = false;
+  r.handle.onFrame({ type: 'pipelines-changed', settledRunId: 'r9' });   // the settle frame names the live id
+  await settle();
+  assert.equal(reads(), 2, 'the settle frame reads it again');
+  assert.equal(short(), 'Done', 'repainted by the read');
+  r.handle.onFrame({ type: 'run-pr-changed', pipelineId: Q });
+  await settle();
+  assert.equal(reads(), 3, 'a pull request frame');
+  r.host.onFrame({ type: 'pr-watch-changed', pipelineId: Q, projectKey: 'app-0001' });
+  await settle();
+  assert.equal(reads(), 4, 'a watch frame, through the host');
+  for (const frame of [{ type: 'pipelines-changed' }, { type: 'pipelines-changed', settledRunId: 'zz' }, { type: 'run-pr-changed', pipelineId: P }]) {
+    r.handle.onFrame(frame);
+  }
+  await settle();
+  assert.equal(reads(), 4, 'a frame for no run the chat follows reads nothing');
+  r.go(null);
+  r.handle.onFrame({ type: 'run-pr-changed', pipelineId: Q });
+  await settle();
+  assert.equal(reads(), 4, 'no chat on screen');
+  r.handle.destroy();
+});
+
+test('Create PR that answers an error says it with the app\'s title; a Cancel says nothing', async () => {
+  let answer = { opened: false, error: 'This run is not in History yet.' };
+  const shipped = [];
+  const controls = { resume() {}, openShipIt: async (ref) => { shipped.push(ref.pipelineId); return answer; }, prHost: () => true };
+  const r = rig({ docs: { [A]: doc0([]) }, follows: { [A]: [ENDED] }, controls, snaps: [held('r9', Q, moment(7), { title: 'Fix the login' })] });
+  r.handle.relayout();
+  await settle();
+  const g = r.group(`run:${Q}`);
+  r.click(foldOf(g));
+  await settle();
+  const create = g.querySelector('.chat-run-foot .chat-run-act-main');
+  assert.equal(create.textContent, 'Create PR');
+  r.click(create);
+  await settle();
+  assert.deepEqual(shipped, [Q]);
+  assert.deepEqual(r.toasts.map((o) => [o.tone, o.title, o.detail]), [['err', 'Could not create PR', 'This run is not in History yet.']]);
+  answer = { opened: false };
+  r.click(create);
+  await settle();
+  assert.equal(r.toasts.length, 1, 'a Cancel is no failure');
+  answer = { opened: true, url: 'https://github.com/acme/app/pull/3' };
+  r.click(create);
+  await settle();
+  assert.equal(r.toasts.length, 1);
+  // A dialog that throws is a failure too: said once, with its message.
+  controls.openShipIt = async () => { throw new Error('The dialog could not load.'); };
+  r.click(create);
+  await settle();
+  assert.deepEqual(r.toasts.slice(1).map((o) => [o.tone, o.title, o.detail]), [['err', 'Could not create PR', 'The dialog could not load.']]);
+  r.handle.destroy();
+});
+
 test('a group\'s clock ticks while it shows, and stands still while the column is folded to the chip', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   let clock = Date.parse('2026-12-05T12:00:00.000Z');
@@ -900,16 +978,14 @@ test('a planning run\'s group has a Plans card first, with a row per plan; a wri
   const plans = g.querySelector(':scope > section.chat-widget');
   assert.equal(plans.getAttribute('aria-label'), 'Plans');
   assert.equal(plans.querySelector('.chat-widget-name').textContent, 'Plans');
-  // The card's figure says how many plans are written (rowsHero of the plans' rows), with one segment per plan: the
-  // head carries no sub-line beside it.
-  const figure = () => plans.querySelector('.chat-widget-hero > .chat-widget-figure');
-  const segs = () => [...plans.querySelectorAll('.chat-widget-hero > .chat-widget-segs > .chat-widget-seg')].map((s) => s.dataset.state);
+  // The head's sub-line says how many plans are written (rowsHero of the plans' rows), with one segment per plan under
+  // the head.
+  const segs = () => [...plans.querySelectorAll(':scope > .chat-widget-segs > .chat-widget-seg')].map((s) => s.dataset.state);
   assert.equal(plans.dataset.hero, 'count');
-  assert.equal(plans.querySelector('.chat-widget-hero').hidden, false);
-  assert.equal(figure().getAttribute('aria-label'), '1 of 4 done');
-  assert.equal(figure().textContent, '1/4');
+  assert.equal(plans.querySelector(':scope > .chat-widget-segs').hidden, false);
+  assert.equal(plans.querySelector('.chat-widget-hero'), null, 'no figure');
   assert.deepEqual(segs(), ['done', 'work', 'todo', 'failed'], 'written, being planned, not started, failed');
-  assert.equal(plans.querySelector('.chat-widget-sub'), null, 'the figure says it');
+  assert.equal(plans.querySelector('.chat-widget-sub').textContent, '1 of 4', 'the head says the count');
   assert.equal(plans.querySelector('.chat-widget-hide'), null, 'no ×: it leaves with its group');
   const rows = () => [...plans.querySelectorAll('.chat-widget-row')].map((row) => [row.querySelector('.status-dot').dataset.state,
     row.querySelector('.chat-widget-text').textContent, row.querySelector('.chat-widget-word').textContent]);
@@ -929,13 +1005,13 @@ test('a planning run\'s group has a Plans card first, with a row per plan; a wri
   r.click(fold);
   assert.equal(fold.getAttribute('aria-expanded'), 'false');
   assert.equal(plans.querySelector('.chat-widget-rows').hidden, true);
-  assert.equal(plans.querySelector('.chat-widget-hero').hidden, true, 'folded: no figure');
-  assert.equal(plans.querySelector('.chat-widget-sub').textContent, '1 of 4', 'the head says the figure\'s words instead');
+  assert.equal(plans.querySelector(':scope > .chat-widget-segs').hidden, true, 'folded: no segments');
+  assert.equal(plans.querySelector('.chat-widget-sub').textContent, '1 of 4', 'the head keeps the count');
   r.click(fold);
   assert.equal(fold.getAttribute('aria-expanded'), 'true');
   assert.equal(plans.querySelector('.chat-widget-rows').hidden, false);
-  assert.equal(plans.querySelector('.chat-widget-hero').hidden, false);
-  assert.equal(plans.querySelector('.chat-widget-sub'), null);
+  assert.equal(plans.querySelector(':scope > .chat-widget-segs').hidden, false);
+  assert.equal(plans.querySelector('.chat-widget-sub').textContent, '1 of 4');
   assert.equal(posts(), 0);
   // The group folded (by its run card's top row): the Plans card hides, and the run's card does not name it.
   r.click(foldOf(g));
@@ -957,7 +1033,7 @@ test('a planning run\'s group has a Plans card first, with a row per plan; a wri
   assert.deepEqual(r.kids(), [`group:seq:${SEQ}:2`, `group:${key}`, 'widget:notes']);
   assert.deepEqual(r.docked(`seq:${SEQ}:2`), [], 'a build run has no Plans card');
   assert.equal(r.group(key).querySelector(':scope > section.chat-widget'), plans, 'the same card');
-  assert.equal(figure().getAttribute('aria-label'), '1 of 4 done');
+  assert.equal(plans.querySelector('.chat-widget-sub').textContent, '1 of 4');
   assert.deepEqual(segs(), ['done', 'work', 'todo', 'failed']);
   assert.equal(rows()[0].join('|'), 'ready|Data model and roles|Done');
   assert.ok(!plans.textContent.includes('Build'), 'no row says building or built');
@@ -968,5 +1044,181 @@ test('a planning run\'s group has a Plans card first, with a row per plan; a wri
   await settle(10);
   assert.deepEqual(r.kids(), [`group:seq:${SEQ}:2`, 'widget:tests', 'widget:notes']);
   assert.equal(plans.isConnected, false);
+  r.handle.destroy();
+});
+
+// Chat widgets fixes C3: a pipelines-changed frame reads the follows again (an ended flag, an archived or deleted run),
+// but only while the chat follows a run.
+test('a pipelines-changed frame reads the follows again 400 ms later when the chat follows a run, not when it follows none', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const r = rig({ docs: { [A]: doc0([]) }, follows: { [A]: [follow()] }, snaps: [held('r7', P, moment(3))] });
+  r.handle.relayout();
+  await flush();
+  assert.equal(r.followsRead(), 1);
+  r.handle.onFrame({ type: 'pipelines-changed' });
+  r.handle.onFrame({ type: 'pipelines-changed', settledRunId: 'r7' });   // frames close together read once
+  t.mock.timers.tick(399);
+  await flush();
+  assert.equal(r.followsRead(), 1, 'not before 400 ms');
+  t.mock.timers.tick(1);
+  await flush();
+  assert.equal(r.followsRead(), 2);
+  r.handle.destroy();
+  const r2 = rig({ docs: { [A]: doc0([NOTES]) }, follows: { [A]: [] } });
+  r2.handle.relayout();
+  await flush();
+  assert.equal(r2.followsRead(), 1);
+  r2.handle.onFrame({ type: 'pipelines-changed' });
+  t.mock.timers.tick(500);
+  await flush();
+  assert.equal(r2.followsRead(), 1, 'no run followed: nothing to read');
+  r2.handle.destroy();
+});
+
+// Chat widgets fixes C13 (D12): a run's end folds its own card only; the person's fold hides the docked cards too and
+// the folded row says how many; a docked card with a ready button is never hidden.
+test('the fold: an ended run folds its card alone, its Plans card and widgets stay; the person\'s fold hides them and says +2', async () => {
+  const tasks = [{ node: 'n_implementer', id: 't1', title: 'Data model and roles', status: 'done' }];
+  const runTests = { id: 'tests', title: 'Tests', about: { run: M }, rows: [{ label: '212 of 214 pass', state: 'done' }] };
+  const planF = memberF(1, { title: 'Plan: Team invites', plans: true, ended: true });
+  const r = rig({ docs: { [A]: doc0([runTests]) }, follows: { [A]: [planF] }, snaps: [held('r5', M, moment(3))],
+    other: (url) => (url === `/api/runs/${M}/tasks` ? json(200, { tasks }) : null) });
+  r.handle.relayout();
+  await settle(10);
+  const key = `seq:${SEQ}:1`;
+  const g = r.group(key);
+  const card = cardOf(g);
+  const docked = () => [...g.querySelectorAll(':scope > section.chat-widget')];
+  const hides = () => card.querySelector('.chat-run-hides');
+  assert.deepEqual(r.docked(key), [`plans:${key}`, 'tests']);
+  assert.equal(g.dataset.folded, 'true', 'the ended run folds its own card');
+  assert.equal(card.dataset.folded, 'true');
+  assert.deepEqual(docked().map((s) => s.hidden), [false, false], 'its Plans card and its widget stay shown');
+  assert.equal(foldOf(g).getAttribute('aria-label'), 'Unfold Plan: Team invites', 'the run\'s end hides nothing');
+  assert.equal(hides().hidden, true);
+  r.click(foldOf(g));   // open it
+  await settle();
+  assert.equal(g.dataset.folded, 'false');
+  assert.equal(foldOf(g).getAttribute('aria-label'), 'Fold Plan: Team invites and its 2 cards', 'what a fold would hide');
+  assert.equal(hides().hidden, true, 'open: no count');
+  r.click(foldOf(g));   // the person's fold
+  await settle();
+  assert.equal(g.dataset.folded, 'true');
+  assert.deepEqual(docked().map((s) => s.hidden), [true, true], 'the person\'s fold hides them');
+  assert.equal(foldOf(g).getAttribute('aria-label'), 'Unfold Plan: Team invites and its 2 cards');
+  assert.equal(hides().hidden, false);
+  assert.equal(hides().textContent, '+2');
+  r.handle.destroy();
+});
+
+test('the fold never hides a docked card with a ready button, also while its press is out; a stored open shows all', async () => {
+  const NEXT = { id: 'next', title: 'Next', about: { run: P }, rows: [{ label: 'Ready to build' }],
+    buttons: [{ id: 'go', label: 'Build it', propose: { title: 'Build it' } }] };
+  const WAITING = { id: 'later', title: 'Later', about: { run: P }, rows: [{ label: 'Queued' }],
+    buttons: [{ id: 'go', label: 'Build later', propose: { title: 'Build later' } }] };
+  const press = deferred();
+  const r = rig({ docs: { [A]: doc0([NEXT, TESTS, WAITING], { groupFold: { 'card:card_1a2b3c4d': 'folded' },
+    holds: { 'later/go': { card: 'card_00000077', state: 'waiting' } } }) },
+  follows: { [A]: [follow()] }, snaps: [held('r7', P, moment(3))],
+  post: (call) => (call.url.endsWith('/press') ? press.p.then(() => json(200, { cardId: 'card_00000088' })) : json(200, { rev: 2 })) });
+  r.handle.relayout();
+  await settle();
+  const g = r.group('card:card_1a2b3c4d');
+  const shown = () => Object.fromEntries([...g.querySelectorAll(':scope > section.chat-widget')].map((s) => [s.dataset.widget, !s.hidden]));
+  assert.equal(g.dataset.folded, 'true');
+  assert.deepEqual(shown(), { next: true, tests: false, later: false }, 'a ready button stays; a held one does not');
+  assert.equal(foldOf(g).getAttribute('aria-label'), 'Unfold Team invites and its 2 cards');
+  assert.equal(cardOf(g).querySelector('.chat-run-hides').textContent, '+2');
+  const btn = g.querySelector('section.chat-widget[data-widget="next"] button[data-button="go"]');
+  r.click(btn);
+  await settle();
+  assert.equal(btn.getAttribute('aria-busy'), 'true', 'its press is out');
+  assert.deepEqual(shown(), { next: true, tests: false, later: false }, 'the card does not blink away during its own press');
+  press.release();
+  await settle();
+  r.handle.destroy();
+  const r2 = rig({ docs: { [A]: doc0([{ ...TESTS, about: { run: Q } }], { groupFold: { [`run:${Q}`]: 'open' } }) },
+    follows: { [A]: [ENDED] }, snaps: [held('r9', Q, moment(7))] });
+  r2.handle.relayout();
+  await settle();
+  const g2 = r2.group(`run:${Q}`);
+  assert.equal(g2.dataset.folded, 'false', 'a stored open: the ended run\'s card is open');
+  assert.deepEqual([...g2.querySelectorAll(':scope > section.chat-widget')].map((s) => s.hidden), [false]);
+  assert.equal(foldOf(g2).getAttribute('aria-label'), 'Fold Fix the login and its 1 card');
+  r2.handle.destroy();
+});
+
+// ---- the run card's file (chat widgets fixes C8, C9)
+
+/** The run's artifacts read (C7's rows): its plan, and Worca's own results. */
+const PLAN_FILES = [
+  { kind: 'prompt', stepKey: null, nodeId: null, cycle: null, relPath: 'prompt.md', bytes: 10, createdAt: 1 },
+  { kind: 'plan', stepKey: 'x:n_plan:1:p1t1', nodeId: 'n_plan', cycle: 1, relPath: 'p1t1-plan.md', bytes: 10, createdAt: 2 },
+  { kind: 'results', stepKey: null, nodeId: null, cycle: null, relPath: 'results.json', bytes: 10, createdAt: 3 },
+];
+const artifactsOf = (url) => (url === `/api/runs/${P}/artifacts` ? json(200, { artifacts: PLAN_FILES, truncated: false }) : null);
+const fileBtn = (g) => cardOf(g).querySelector('.chat-run-foot > button.chat-run-file');
+
+test('the run card\'s file: its plan, never Worca\'s records; a press hands the viewer the files it counted, each with its step', async () => {
+  const r = rig({ docs: { [A]: doc0([NOTES]) }, follows: { [A]: [follow()] }, snaps: [held('r7', P, moment(3))], other: artifactsOf });
+  r.handle.relayout();
+  await settle();
+  const g = r.group('card:card_1a2b3c4d');
+  const btn = fileBtn(g);
+  assert.equal(btn.hidden, false);
+  assert.equal(btn.querySelector('.chat-run-file-name').textContent, 'p1t1-plan.md', 'not results.json');
+  r.click(btn);
+  assert.deepEqual(r.opened, [['file', P, 'p1t1-plan.md',
+    [{ relPath: 'p1t1-plan.md', kind: 'plan', nodeId: 'n_plan', stepKey: 'x:n_plan:1:p1t1', cycle: 1 }]]]);
+  r.handle.destroy();
+});
+
+test('a docked widget that opens a file of the run takes the card\'s file row; one that opens another run\'s file does not', async () => {
+  const r = rig({ docs: { [A]: doc0([PLANS]) }, follows: { [A]: [follow()] }, snaps: [held('r7', P, moment(3))], other: artifactsOf });
+  r.handle.relayout();
+  await settle();
+  const g = r.group('card:card_1a2b3c4d');
+  assert.deepEqual(r.docked('card:card_1a2b3c4d'), ['plans']);
+  assert.equal(fileBtn(g).hidden, true, 'the widget lists the run\'s files: the card shows none of its own');
+  r.handle.destroy();
+  const other = { ...PLANS, rows: [{ label: 'q.md', open: { artifact: { run: Q, path: 'q.md' } } }] };
+  const r2 = rig({ docs: { [A]: doc0([other]) }, follows: { [A]: [follow()] }, snaps: [held('r7', P, moment(3))], other: artifactsOf });
+  r2.handle.relayout();
+  await settle();
+  const g2 = r2.group('card:card_1a2b3c4d');
+  assert.deepEqual(r2.docked('card:card_1a2b3c4d'), ['plans']);
+  assert.equal(fileBtn(g2).hidden, false, 'a file of another run: the card keeps its own');
+  assert.equal(fileBtn(g2).querySelector('.chat-run-file-name').textContent, 'p1t1-plan.md');
+  r2.handle.destroy();
+});
+
+// Chat widgets fixes C10: a plan row whose task has a file of its own is a button that opens it; the Plans card's rows
+// count for C9, so the planning run's card then shows no file of its own.
+test('a plan row opens its plan in the viewer; a plan with no file is no button; the run\'s card leaves its file to the Plans card', async () => {
+  const tasks = [
+    { node: 'n_implementer', id: 't1', title: 'Data model and roles', status: 'done' },
+    { node: 'n_implementer', id: 't2', title: 'Invite emails', status: 'running' },
+  ];
+  const files = [
+    { kind: 'prompt', stepKey: null, nodeId: null, cycle: null, relPath: 'prompt.md' },
+    { kind: 'plan', stepKey: 'x:n_implementer:2:t1', nodeId: 'n_implementer', cycle: 2, relPath: 't1-plan.md' },
+  ];
+  const other = (url) => (url === `/api/runs/${M}/tasks` ? json(200, { tasks })
+    : url === `/api/runs/${M}/artifacts` ? json(200, { artifacts: files, truncated: false }) : null);
+  const planF = memberF(1, { title: 'Plan: Team invites', plans: true });
+  const r = rig({ docs: { [A]: doc0([]) }, follows: { [A]: [planF] }, snaps: [held('r5', M, moment(3))], other });
+  r.handle.relayout();
+  await settle(10);
+  const key = `seq:${SEQ}:1`;
+  const g = r.group(key);
+  assert.deepEqual(r.docked(key), [`plans:${key}`]);
+  const plans = g.querySelector(':scope > section.chat-widget');
+  const rows = [...plans.querySelectorAll('.chat-widget-row')];
+  assert.deepEqual(rows.map((row) => row.tagName), ['BUTTON', 'DIV'], 'a plan still being written is not a button');
+  assert.equal(rows[0].getAttribute('aria-label'), 'Open Data model and roles');
+  assert.equal(rows[1].hasAttribute('aria-label'), false);
+  assert.equal(fileBtn(g).hidden, true, 'the Plans card opens the run\'s file: the run\'s card shows none of its own');
+  r.click(rows[0]);
+  assert.deepEqual(r.opened, [['file', M, 't1-plan.md']], 'the column\'s own openTarget: openFile(run, path)');
   r.handle.destroy();
 });
