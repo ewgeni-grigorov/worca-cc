@@ -7,6 +7,7 @@ import { scopeSummaryText } from './graph/run-decor.mjs';
 import { normalizeLevel } from './ui-level.mjs';
 import { WATCH_WHY } from '../../src/shared/run-model.mjs';
 import { awayAnswersSummary } from '../../src/shared/away-mode/labels.mjs';
+import { prWatchWaiting, prWatchReasonText } from './chat/pr-watch-words.mjs';
 
 /** The case ids, most urgent first. */
 export const NEED_ORDER = Object.freeze(['question', 'kept', 'cost', 'usage-limit', 'error-pause', 'paused', 'failed', 'stopped',
@@ -17,6 +18,8 @@ const ENDED = new Set(['done', 'stopped', 'error']);
 const WATCH_FIXING = new Set(['starting', 'fixing', 'publishing']);
 const QUOTE_MAX = 140;
 const KEPT_WORDS = 'The changes could not be committed.';
+// Kept work the run's steps never write (the head's not-written line, run-head.mjs): no commit failed.
+const NOT_WRITTEN_WORDS = "The changes were left uncommitted: this run's steps do not change the project.";
 const FIX_IN_TERMINAL = Object.freeze({ id: 'base-terminal', label: 'Fix in terminal', icon: 'terminal', minLevel: 'advanced' });
 const COST_ACTIONS = Object.freeze({
   cost_pipeline: [['open-settings', 'link', 'Open Settings'], ['cost-override', 'button', 'Continue without cap', 'Continue without cap (this pipeline)']],
@@ -76,8 +79,9 @@ function kept(x) {
   const k = obj(x.kept);
   const end = obj(x.end) || {};
   const failed = x.status === 'error';
-  const text = failed ? `${end.step ? `${str(end.step)} failed.` : 'The run failed.'} ${KEPT_WORDS}`
-    : x.status === 'stopped' ? `Stopped. ${KEPT_WORDS}` : KEPT_WORDS;
+  const words = k && k.notWritten ? NOT_WRITTEN_WORDS : KEPT_WORDS;
+  const text = failed ? `${end.step ? `${str(end.step)} failed.` : 'The run failed.'} ${words}`
+    : x.status === 'stopped' ? `Stopped. ${words}` : words;
   const patch = obj(k.patch);
   const actions = [
     ...(failed ? [openLogs(x)] : []),
@@ -127,6 +131,8 @@ function conflicts(x, pr, watch, base, adv) {
     return need('conflicts', 'warn', `This branch conflicts with ${where}. The pull request cannot merge until that is fixed.`,
       { actions: canResolvePr(watch) ? [fix('fix-conflicts', 'Merge the base branch into this pull request in a fix run, then push')] : [] });
   }
+  // Issue 1741: while its fix run holds the branch, Fix conflicts is not offered again (Re-check finishes it).
+  if (base && base.fixing) return need('conflicts', 'warn', `This branch conflicts with ${where}. A fix run is merging it in.`);
   return need('conflicts', 'warn', `This branch conflicts with ${where}.`,
     { actions: [fix('base-pipeline', 'Merge the base branch into this branch in a fix run', { minLevel: 'advanced' })] });
 }
@@ -134,7 +140,8 @@ function conflicts(x, pr, watch, base, adv) {
 function checksFailing(pr, watch) {
   const ref = str(pr.ref);
   if (!watch) return need('checks-failing', 'alert', `Checks are failing on ${ref}.`);
-  return need('checks-failing', 'alert', watch.watching ? `Checks are failing on ${ref}. Watch is on.`
+  return need('checks-failing', 'alert', prWatchWaiting(watch) ? `Checks are failing on ${ref}. Watch is waiting: ${prWatchReasonText(watch.reason)}.`
+    : watch.watching ? `Checks are failing on ${ref}. Watch is on.`
     : `Checks are failing on ${ref}. With Watch on, Worca fixes them in a fix run.`,
   { actions: [action('watch', 'switch', 'Watch', { checked: !!watch.watching })] });
 }
