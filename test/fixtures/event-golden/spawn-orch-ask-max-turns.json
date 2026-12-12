@@ -75,7 +75,7 @@
    "payload": {
     "source": "planner",
     "level": "debug",
-    "text": "← result ok toolu_00",
+    "text": "← mcp__worca__list_runs ok",
     "ts": "<T>",
     "nodeId": "n1",
     "executionId": "x:n1:1",
@@ -88,7 +88,7 @@
    "payload": {
     "source": "planner",
     "level": "debug",
-    "text": "← result ok toolu_00",
+    "text": "← mcp__worca__list_runs ok",
     "ts": "<T>",
     "nodeId": "n1",
     "executionId": "x:n1:1",
