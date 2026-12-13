@@ -42765,9 +42765,9 @@ function showView(name, param = '') {
   }
   if (name === 'new') {
     loadTaskSources(); applyBudgetToNewView(); refreshMentionHighlights();
+    restoreNewRunAttach();
     // The harness select lists the harnesses installed here: read only while New run shows (60 s cache).
     readyEngines(listInstalledEngines); listInstalledEngines();
-    restoreNewRunAttach();
     paintNewRunAwayHint();
     if (!state.awayMode) void fetchAwayMode().then((d) => { if (d) { state.awayMode = d; paintNewRunAwayHint(); } });
     schedulePolicyLine();                    // team policy notes for the current target (board 8)
