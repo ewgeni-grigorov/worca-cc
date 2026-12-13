@@ -586,30 +586,31 @@ test('13: the harness line says whether the picked harness can start runs (GET /
   assert.equal(tile(locked.doc, 'claude', 'deep'), null, 'the roles drawn are not Claude Code\'s');
 });
 
-test('13b: an off or broker-locked harness stays picked on New run, with the refusal words under the form; nothing moves it to Claude', async () => {
-  const { window, doc } = await boot({ hash: 'new', arms: [['GET', '/api/engine-locks', ok({ engines: [
-    { engine: 'codex', reason: 'Off: turn on in Models', kind: 'off' },
-    { engine: 'gemini', reason: 'Off while the credential broker is on', kind: 'broker' },
-  ] })]] });
-  const sel = doc.getElementById('engineSelect');
-  const refusal = () => doc.getElementById('engineRefusalText').textContent;
-  assert.equal(sel.value, 'claude');
-  sel.value = 'codex';
-  sel.dispatchEvent(new window.Event('change', { bubbles: true }));
+test('13b: a run already on an off harness (its saved default) stays on it, with the refusal words under the form; an off one is not offered and a broker-locked one is disabled; nothing moves it to Claude', async () => {
+  // As the server answers: a broker lock is in both reads (GET /api/engines carries `broker`, GET /api/engine-locks the row).
+  const engines = { engines: ALL_READY.map((r) => (r.name === 'gemini' ? { ...r, ready: false, broker: true, reason: 'Off while the credential broker is on' } : r)) };
+  const { window, doc } = await boot({ hash: 'new', engines, arms: [
+    ['GET', '/api/engine-locks', ok({ engines: [
+      { engine: 'codex', reason: 'Off: turn on in Models', kind: 'off' },
+      { engine: 'gemini', reason: 'Off while the credential broker is on', kind: 'broker' },
+    ] })],
+    ['GET', '/api/run-defaults', ok({ engine: { value: 'codex', source: 'user' } })],
+  ] });
   await settle(2);
-  assert.equal(sel.value, 'codex', 'a pick on an off harness stays');
+  const sel = doc.getElementById('engineSelect');
+  const opt = (v) => [...sel.options].find((o) => o.value === v);
+  const refusal = () => doc.getElementById('engineRefusalText').textContent;
+  assert.equal(sel.value, 'codex', 'the run is on its saved default, off or not');
+  assert.equal(opt('codex').disabled, true, 'shown (the run is on it), greyed: it cannot be picked again');
   assert.equal(doc.getElementById('engineRefusal').hidden, false);
   assert.match(refusal(), /OpenAI Codex is off\. Turn it on in Models › Jobs\./);
   assert.equal(doc.getElementById('engineAllowRow').hidden, true, 'no consent lifts an off harness');
-  sel.value = 'gemini';
-  sel.dispatchEvent(new window.Event('change', { bubbles: true }));
-  await settle(2);
-  assert.equal(sel.value, 'gemini');
-  assert.match(refusal(), /credential broker/);
+  assert.equal(opt('gemini').disabled, true, 'broker-locked: listed, not pickable');
   sel.value = 'claude';
   sel.dispatchEvent(new window.Event('change', { bubbles: true }));
   await settle(2);
   assert.equal(doc.getElementById('engineRefusal').hidden, true, 'a harness that can run clears the refusal');
+  assert.equal(opt('codex'), undefined, 'once the run is off it, the off harness is no longer offered');
 });
 
 test('13c: a settings read that turns a harness off repaints the refusal under the form for the pick', async () => {

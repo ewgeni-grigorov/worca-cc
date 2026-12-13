@@ -5397,7 +5397,7 @@ function runPrFields() {
 }
 async function loadRunDefaults(projectDir) {
   const gen = ++runDefaultsGen;
-  readyEngines(listInstalledEngines);   // which harnesses are installed here: the select lists those (60 s cache)
+  if (currentView() === 'new') readyEngines(listInstalledEngines);   // which harnesses are installed here (60 s cache)
   void runPrFields().refresh();
   let data = null;
   try { const res = await fetch(projectDir ? `/api/run-defaults?projectDir=${encodeURIComponent(projectDir)}` : '/api/run-defaults'); data = res.ok ? await safeJson(res) : null; } catch {}
@@ -42765,6 +42765,8 @@ function showView(name, param = '') {
   }
   if (name === 'new') {
     loadTaskSources(); applyBudgetToNewView(); refreshMentionHighlights();
+    // The harness select lists the harnesses installed here: read only while New run shows (60 s cache).
+    readyEngines(listInstalledEngines); listInstalledEngines();
     restoreNewRunAttach();
     paintNewRunAwayHint();
     if (!state.awayMode) void fetchAwayMode().then((d) => { if (d) { state.awayMode = d; paintNewRunAwayHint(); } });

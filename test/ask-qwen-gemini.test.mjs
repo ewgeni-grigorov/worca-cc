@@ -102,7 +102,8 @@ test('askCatalog: Qwen rows with their engine\'s efforts, defaults, askEngine qw
   assert.equal(cat.askEngine, 'qwen');
   const off = await mk({ engine: 'qwen', slots: {} }, { qwenAvailable: () => false }).askCatalog();
   assert.equal(off.models.some((m) => m.engine === 'qwen'), false);
-  assert.equal(off.askEngine, 'claude');
+  assert.equal(off.askEngine, 'qwen', 'a Qwen that cannot run a chat is refused, never swapped for Claude');
+  assert.equal(off.askEngineRefusal.engine, 'qwen');
 });
 
 test('a Qwen chat takes only Qwen models', async () => {
