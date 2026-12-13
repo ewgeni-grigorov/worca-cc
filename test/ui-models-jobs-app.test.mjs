@@ -91,7 +91,8 @@ async function boot({ hash = 'models/jobs', arms = [], settings = SETTINGS, leve
     ['GET', '/api/settings', () => ok(read())],
     ['GET', '/api/config', () => ok(clone(config))],
     ['GET', '/api/engines', () => ok(clone(engines))],
-    ['GET', '/api/engine-locks', ok({ engines: [] })],
+    // The lock rows the server gives: the broker's, as the readiness read carries them (an Off row comes from an arm).
+    ['GET', '/api/engine-locks', () => ok({ engines: (engines.engines || []).filter((e) => e.broker).map((e) => ({ engine: e.name, reason: e.reason, kind: 'broker' })) })],
     ['GET', '/api/projects', ok({ projects })],
   ];
   window.fetch = (url, opts = {}) => {
@@ -494,11 +495,50 @@ test('13: the harness line says whether the picked harness can start runs (GET /
   // The tab's own read brings the broker's locks, also when the Catalogue never drew (its read failed).
   const noCatalogue = await boot({ engines, arms: [['GET', '/api/models', { status: 500, body: { error: 'boom' } }]] });
   assert.equal(hx(noCatalogue.doc, 'gemini').disabled, true);
-  // A locked default harness gives way to Claude Code.
+  // A locked default harness stays the one the tab shows: nothing moves it to Claude Code (the tile says why it cannot start).
   const locked = await boot({ engines, settings: { ...SETTINGS, runEngine: 'gemini' } });
-  assert.equal(pressed(locked.doc), 'claude');
-  assert.ok(tile(locked.doc, 'claude', 'deep'), 'the roles drawn are Claude Code\'s');
-  assert.equal(tile(locked.doc, 'gemini', 'deep'), null);
+  assert.equal(tile(locked.doc, 'claude', 'deep'), null, 'the roles drawn are not Claude Code\'s');
+});
+
+test('13b: an off or broker-locked harness stays picked on New run, with the refusal words under the form; nothing moves it to Claude', async () => {
+  const { window, doc } = await boot({ hash: 'new', arms: [['GET', '/api/engine-locks', ok({ engines: [
+    { engine: 'codex', reason: 'Off: turn on in Models', kind: 'off' },
+    { engine: 'gemini', reason: 'Off while the credential broker is on', kind: 'broker' },
+  ] })]] });
+  const sel = doc.getElementById('engineSelect');
+  const refusal = () => doc.getElementById('engineRefusalText').textContent;
+  assert.equal(sel.value, 'claude');
+  sel.value = 'codex';
+  sel.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await settle(2);
+  assert.equal(sel.value, 'codex', 'a pick on an off harness stays');
+  assert.equal(doc.getElementById('engineRefusal').hidden, false);
+  assert.match(refusal(), /OpenAI Codex is off\. Turn it on in Models › Jobs\./);
+  assert.equal(doc.getElementById('engineAllowRow').hidden, true, 'no consent lifts an off harness');
+  sel.value = 'gemini';
+  sel.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await settle(2);
+  assert.equal(sel.value, 'gemini');
+  assert.match(refusal(), /credential broker/);
+  sel.value = 'claude';
+  sel.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await settle(2);
+  assert.equal(doc.getElementById('engineRefusal').hidden, true, 'a harness that can run clears the refusal');
+});
+
+test('13c: a settings read that turns a harness off repaints the refusal under the form for the pick', async () => {
+  let off = [];
+  const { window, doc } = await boot({ hash: 'new', settings: () => ({ ...SETTINGS, enginesOff: off }) });
+  const sel = doc.getElementById('engineSelect');
+  sel.value = 'codex';
+  sel.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await settle(2);
+  assert.equal(doc.getElementById('engineRefusal').hidden, true);
+  off = ['codex'];
+  await broadcast();
+  await go(window, 'models/jobs');
+  assert.equal(doc.getElementById('engineRefusal').hidden, false);
+  assert.match(doc.getElementById('engineRefusalText').textContent, /Codex is off/);
 });
 
 test('14: Command summaries sits under Helper jobs while its flag is on, with its default model', async () => {

@@ -14,10 +14,11 @@ import { openPicker } from './open-picker.mjs';
 import { placeFlyout } from '../side-flyout.mjs';
 import { icon } from '../icons.mjs';
 import { notReadyWord } from './harness-state.mjs';
+import { engineLockRows } from '../engine-locks.mjs';
 
 /** @typedef {{ id: string, name: string, note: string, blocked: boolean, title: string }} ColumnModel */
 /** @typedef {{ key: string, name: string, status: { word: string, tone: 'ok'|'need'|'off', title: string } | null, models: ColumnModel[] }} ColumnProvider */
-/** @typedef {{ engine: string, name: string, isDefault: boolean, locked: string, providers: ColumnProvider[] }} ColumnHarness */
+/** @typedef {{ engine: string, name: string, isDefault: boolean, locked: string, off: string, providers: ColumnProvider[] }} ColumnHarness */
 /** @typedef {{ col: 'inherit'|'harness'|'provider'|'model', harness: string, provider: string, model: string, tick: { engine: string, model: string } | null }} ColumnsState */
 
 const str = (v) => (typeof v === 'string' && v ? v : '');
@@ -41,8 +42,11 @@ function providerStatus(engine, name, models, rawRows, engines) {
 /** One entry per listed model harness (MODEL_ENGINE_NAMES order): its providers (modelGroups of the rows it runs, its
  *  own sign-in first when no group is), each provider's models and status word. A harness whose readiness row says not
  *  ready is left out, unless it is the default harness or the one `current` runs on; with no rows (not read yet), or no
- *  row for it, nothing is known and it is listed. → ColumnHarness[] */
-export function harnessTree(catalog, { defaultEngine = 'claude', engines = null, current = null } = {}) {
+ *  row for it, nothing is known and it is listed. locks: [{ name, reason, kind: 'broker'|'off' }] (engine-locks.mjs
+ *  engineLockRows): a broker lock locks the harness (as a readiness row's `broker` does); an off one only sets `off` (its
+ *  reason): the harness and its models stay pickable, the server says why a run on it is refused. → ColumnHarness[] */
+export function harnessTree(catalog, { defaultEngine = 'claude', engines = null, current = null, locks = [] } = {}) {
+  const lockOf = (engine, kind) => (Array.isArray(locks) ? locks : []).find((l) => l && l.name === engine && (l.kind === 'off' ? 'off' : 'broker') === kind);
   const rows = rowsOf(catalog);
   const curModel = modelOf(current);
   const lost = curModel && !rows.some((m) => m.id === curModel) ? curModel : '';
@@ -52,7 +56,8 @@ export function harnessTree(catalog, { defaultEngine = 'claude', engines = null,
   const listed = (engine) => kept.has(engine) || !readiness(engine) || !!readiness(engine).ready;
   return MODEL_ENGINE_NAMES.filter(listed).map((engine) => {
     const rowOf = readiness(engine);
-    const locked = rowOf && rowOf.broker ? str(rowOf.reason) : '';
+    const locked = rowOf && rowOf.broker ? str(rowOf.reason) : str(lockOf(engine, 'broker')?.reason);
+    const off = locked ? '' : lockOf(engine, 'off') ? str(lockOf(engine, 'off').reason) || 'Off' : '';
     const runs = rows.filter((m) => runsOn(m, engine) && (!m.hidden || m.id === curModel));
     const groups = modelGroups(runs, { engine }).map((g) => ({ name: g.label, rows: g.models }));
     if (!groups.some((g) => g.name === SIGNIN_LABELS[engine])) groups.unshift({ name: SIGNIN_LABELS[engine], rows: [] });
@@ -68,7 +73,7 @@ export function harnessTree(catalog, { defaultEngine = 'claude', engines = null,
       if (lost && engine === lostOn && i === 0) models.unshift({ id: lost, name: missingText(lost), note: '', blocked: false, title: '' });
       return { key: g.name, name: g.name, status: providerStatus(engine, g.name, models, g.rows, engines), models };
     });
-    return { engine, name: engineLabel(engine), isDefault: engine === defaultEngine, locked, providers };
+    return { engine, name: engineLabel(engine), isDefault: engine === defaultEngine, locked, off, providers };
   });
 }
 
@@ -268,12 +273,14 @@ function optionRow(doc, cls, key, { selected, stop, disabled = false, title = ''
  *  trigger closes it). engines: a readiness getter in app.js's readyEngines style, (onLoad) => rows | null: called once
  *  on open with an onLoad that repaints when fresh rows land; the picker never fetches. defaultEngine: the harness
  *  this row's inherit and soft picks run on (a run card role row passes its node's harness). onAddModel: (engine) =>
- *  void, or null for no button. onPick(value) runs after the trigger has the focus. → { close() } */
-export function openModelColumns({ doc, win, anchor, catalog, value, defaultEngine = 'claude', engines = () => null, inheritHint = '',
+ *  void, or null for no button. locks: the lock rows (or a getter of them; default: engine-locks.mjs's, as the page boot
+ *  read them): a broker-locked harness is disabled, an Off one is marked "Off" and stays pickable. onPick(value) runs
+ *  after the trigger has the focus. → { close() } */
+export function openModelColumns({ doc, win, anchor, catalog, value, defaultEngine = 'claude', engines = () => null, locks = engineLockRows, inheritHint = '',
   label = 'Model', onPick, onAddModel = null, refocus = () => null }) {
   const view = win || doc.defaultView;
   const current = columnsValue(value);
-  const build = (rows) => harnessTree(catalog, { defaultEngine, engines: rows, current });
+  const build = (rows) => harnessTree(catalog, { defaultEngine, engines: rows, current, locks: typeof locks === 'function' ? locks() : locks });
   let shell = null;
   const root = make(doc, 'div', 'menu mdl-cols-pop');
   root.setAttribute('role', 'dialog');
@@ -323,8 +330,9 @@ export function openModelColumns({ doc, win, anchor, catalog, value, defaultEngi
     const h = shownHarness();
     const p = shownProvider();
     parts.harness.list.replaceChildren(...tree.map((x) => {
-      const b = optionRow(doc, '', x.engine, { selected: x.engine === state.harness, stop: x.engine === state.harness, disabled: !!x.locked, title: x.locked });
+      const b = optionRow(doc, '', x.engine, { selected: x.engine === state.harness, stop: x.engine === state.harness, disabled: !!x.locked, title: x.locked || x.off });
       b.append(markTile(doc, { kind: 'harness', key: x.engine, size: 'sm', label: x.name }), make(doc, 'span', 'mdl-cols-name', x.name));
+      if (x.off) b.append(make(doc, 'span', 'mdl-st off', 'Off'));
       if (x.isDefault) b.append(make(doc, 'span', 'badge', 'Default'));
       b.append(icon(doc, 'chevron', 12));
       b.addEventListener('click', () => {

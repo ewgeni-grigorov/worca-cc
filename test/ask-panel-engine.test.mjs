@@ -908,3 +908,38 @@ test('pickAddedModel: the first added model the engine runs becomes a new chat\'
   assert.match(modelBtn(ctx).textContent, /Sonnet \(OpenCode\)/);
   assert.equal(await ctx.panel.pickAddedModel([], 'opencode'), false);
 });
+
+// ---- a harness that is off (engines.off): left out of the picker; a chat on one says Off and offers Turn on ----------------------
+test('an off harness is left out of the picker: no row for it, even when the catalog still lists its models', async () => {
+  const ctx = makePanel({ fetchHandler: handler(), deps: { enginesOff: () => ['codex'] } });
+  ctx.panel.open(); await ctx.tick(); await ctx.tick();
+  modelBtn(ctx).click(); await ctx.tick();
+  assert.deepEqual(names(ctx), ['Opus 5.5']);
+  assert.deepEqual(engineRows(ctx), [], 'no Codex row to move to');
+  assert.equal(ctx.doc.querySelector('.ask-pop-model [data-ask-turn-on]'), null, 'a chat not on it has nothing to turn on');
+});
+
+test('a chat on an off harness: its button says Off and the menu leads with a Turn on row that turns it on and repaints', async () => {
+  let off = ['codex'];
+  const turned = [];
+  const ctx = await openCodexChat({ fetchHandler: handler(CODEX_CHAT), deps: { enginesOff: () => off, turnOnEngine: async (e) => { turned.push(e); off = []; } } });
+  assert.match(modelBtn(ctx).getAttribute('aria-label'), /· Off$/);
+  modelBtn(ctx).click(); await ctx.tick();
+  const row = ctx.doc.querySelector('.ask-pop-model [data-ask-turn-on="codex"]');
+  assert.ok(row, 'the Turn on row');
+  assert.match(row.textContent, /Turn on OpenAI Codex/);
+  assert.match(ctx.doc.querySelector('.ask-pop-model [data-ask-engine-off]').textContent, /Off/);
+  row.click(); await ctx.tick(); await ctx.tick();
+  assert.deepEqual(turned, ['codex']);
+  assert.equal(ctx.doc.querySelector('.ask-pop-model [data-ask-turn-on]'), null, 'on again: the row goes');
+  assert.doesNotMatch(modelBtn(ctx).getAttribute('aria-label'), /Off$/);
+});
+
+test('a new chat whose Ask engine is off shows the catalog\'s refusal line (askEngineRefusal) in the menu', async () => {
+  const message = 'OpenAI Codex is off. Turn it on in Models › Jobs.';
+  const catalog = { ...CATALOG, askEngine: 'codex', default: null, askEngineRefusal: { code: 'engine-off', engine: 'codex', purpose: 'chat', why: 'it is off', message } };
+  const ctx = makePanel({ fetchHandler: handler({ catalog }) });
+  ctx.panel.open(); await ctx.tick(); await ctx.tick();
+  modelBtn(ctx).click(); await ctx.tick();
+  assert.equal(ctx.doc.querySelector('.ask-pop-model [data-ask-refusal]').textContent, message);
+});

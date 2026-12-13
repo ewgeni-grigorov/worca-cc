@@ -122,10 +122,12 @@ function harnessFacts(data, engine) {
   const ready = !engines || !!row?.ready;
   const isDefault = (data.runEngine || 'claude') === engine;
   const lock = (Array.isArray(data.engineLocks) ? data.engineLocks : []).find((l) => l && l.name === engine);
+  // A lock of kind 'off' is a harness switched off in Models: it says "Off", not "Locked" (the broker's word). Any other lock is the broker's.
+  const isOff = lock?.kind === 'off';
   // Not ready says why in short (Not installed, Not signed in, Locked, …: harness-state.mjs).
-  const word = notReadyWord(row, { locked: !!lock });
+  const word = isOff ? 'Off' : notReadyWord(row, { locked: !!lock });
   return {
-    state: engines ? (ready ? { tone: 'ok', text: 'Ready' } : { tone: 'off', text: word }) : null,
+    state: engines || isOff ? (ready && !isOff ? { tone: 'ok', text: 'Ready' } : { tone: 'off', text: word }) : null,
     isDefault,
     canDefault: !isDefault && ready && !lock,
     // A broker-locked harness also reports not ready: the lock says why.

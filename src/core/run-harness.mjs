@@ -112,6 +112,8 @@ import { preStepVerdict } from './model-guard.mjs';
 import { CODEX_DEFAULT_MODEL, CODEX_COMMAND_RULE_REACH } from './engines/codex.mjs';
 import { ENGINE_PROJECT_FILES, ALL_PROJECT_FILES, worcaOwnsProjectFile, excludeLine } from './engines/project-files.mjs';
 import { helperEngineFor, OPENCODE_ZEN_RE } from './model-env.mjs';
+import { pickEngine, refusalWords, offEngines } from './engines/pick.mjs';
+import { helperLaunch } from './helper-call/run-helper.mjs';
 import { hasCodexEndpoint } from './engines/codex-endpoint.mjs';
 import { hostGuardEnabled } from './host-guard.mjs';
 import { isNormalized } from './engines/events.mjs';
@@ -1556,7 +1558,8 @@ export class RunHarness extends EventEmitter {
         : `Pipeline **paused**: ${line}. Fix the cause, then resume.`;
     } else if (reason === REASON.USAGE_LIMIT) {
       this._log(where, 'warn', `${describePauseReason(reason)}; pausing for manual resume: ${text}`, meta);
-      const others = usageLimitSwitches({ reason, limitEngine }, readyEnginesCached());
+      const off = offEngines(this._offScope());
+      const others = usageLimitSwitches({ reason, limitEngine }, readyEnginesCached()).filter((e) => !off.includes(e));
       audit = `Pipeline **paused**: session/usage limit on ${where}: ${limitText}. Resume after the reset${others.length ? `, or continue now on ${engineList(others)}` : ''}, or resume with another model.`;
     } else if (reason === REASON.RECOVERABLE) {
       this._log(where, 'warn', `recoverable ${cls || 'error'} error; pausing for manual resume: ${line}${hint ? `: ${hint}` : ''}`,
@@ -1607,6 +1610,19 @@ export class RunHarness extends EventEmitter {
       this.state.limitModel = this.limitModel;
       this.state.limitScope = this.limitScope;
     }
+  }
+
+  /** The step-time Off check (I2): a harness turned Off after this run started still spawns nothing. The start and resume gates
+   *  judge the plan once; a step pinned to another harness dispatches later, so the pick is asked again at every spawn. A refusal
+   *  pauses the run with the words a person reads (resumable once the harness is on again), and nothing spawns. */
+  _engineOffGate(nc, ctx) {
+    if (nc?.kind !== 'agent') return;
+    const engine = this._stepEngine(nc, ctx?.role ?? null);
+    const { refusal } = pickEngine(engine, { purpose: 'run', scope: this._offScope() });
+    if (refusal?.code !== 'engine-off' || brokerEngineRefusal(engine)) return;
+    const err = new Error(`${nc.meta?.displayName || nc.key || nc.nodeId}: ${refusalWords(refusal)}`);
+    this._pauseFor(REASON.ERROR, err, { nc, ctx });
+    throw pauseErr();
   }
 
   /** #1450, the pre-step premium gate (orchestrator _execute, after the cost gate): a step about to run on a premium
@@ -3619,6 +3635,8 @@ export class RunHarness extends EventEmitter {
   _engineGate(nodes = this._checkNodes()) {
     const dflt = this.claude.engine || 'claude';
     const plan = this._harnessPlan(nodes);
+    const off = this._engineOffRefusal(plan);
+    if (off) throw this._engineOffError(off, plan);
     if (dflt === 'claude') {
       // The run's own model (--model / the start body) naming another engine's model: refused, never dropped —
       // dropping it would run every node on the CLI default model, often the most expensive one.
@@ -3738,6 +3756,27 @@ export class RunHarness extends EventEmitter {
     }
     const engines = [...set].sort();
     return { engines, steps: engines.length > 1 ? Object.fromEntries(steps) : {} };
+  }
+
+  /** The harness switched off (`engines.off`) that this run would start a step on, as the run refusal the server maps to
+   *  409 `engine-off`: `{ code, engine, purpose: 'run', why, message }`, else null. Judged on every harness of `plan` (the
+   *  default and the step pins, Claude included) through pickEngine: a pick that is off is refused, never swapped (I2). Only
+   *  an `engine-off` answer counts here; an engine that cannot run (the mock) is the other gates' business. */
+  _engineOffRefusal(plan = this._harnessPlan()) {
+    const scope = this._offScope();
+    for (const engine of Array.isArray(plan?.engines) ? plan.engines : []) {
+      const { refusal } = pickEngine(engine, { purpose: 'run', scope });
+      // A harness the credential broker bars is the engine gate's refusal (its own words), not an Off.
+      if (refusal?.code === 'engine-off' && !brokerEngineRefusal(engine)) return { ...refusal, message: refusalWords(refusal) };
+    }
+    return null;
+  }
+
+  /** _engineOffRefusal as the thrown error of the start and resume gates (the shape engineRefusal gives, plus the code). */
+  _engineOffError(off, plan) {
+    return Object.assign(new Error(`${enginePrefix(off.engine, plan?.steps?.[off.engine])}: ${off.message}`), {
+      errorClass: null, engineRefused: true, engine: off.engine, code: off.code, refusal: off,
+    });
   }
 
   /**
@@ -3939,6 +3978,8 @@ export class RunHarness extends EventEmitter {
     const nodes = await this._engineGateNodes(rp);
     this._gateNodes = nodes;
     const plan = this._harnessPlan(nodes);
+    const off = this._engineOffRefusal(plan);
+    if (off) throw this._engineOffError(off, plan);
     const others = plan.engines.filter((e) => e !== 'claude');
     if (!others.length) return nodes;
     const { id, rules, projectRules } = await this._engineSetRules(rp.guardrailsId || 'permissive', { plan });
@@ -4026,6 +4067,9 @@ export class RunHarness extends EventEmitter {
     let plan;
     try { plan = await gate(); } catch { return null; }
     if (!plan || !Array.isArray(plan.engines)) return null;
+    // An off harness (default or step pin, Claude included) runs nothing: refused ahead of every Claude short-circuit below.
+    const off = this._engineOffRefusal(plan);
+    if (off) return { ...off, error: off.message, overridable: false, engines: [off.engine] };
     // A step pinned to Claude Code on another default harness while Claude Code is signed out: refused, naming it.
     if (dflt !== 'claude' && plan.signInBlocked?.length) {
       return { error: `${enginePrefix('claude', plan.steps?.claude)}: ${signInRefusalText(plan.signInBlocked, plan.signInLabels || null)}`, overridable: false, engines: ['claude'] };
@@ -4373,6 +4417,9 @@ export class RunHarness extends EventEmitter {
   }
 
   _settingsScope() { return this.isWorkspace ? null : this.projectDir; }
+  /** The scope every Off / default-harness read of this run uses. A workspace run has no project layer (its `projectDir` is the
+   *  first member's, whose own list must not stand for the workspace): the user and team layers only, as the run engine is read. */
+  _offScope() { return this.isWorkspace ? { workspace: true } : { projectDir: this.projectDir }; }
 
   /** #943 C3: the Claude Code setting sources this run's nodes spawn with, read once per run segment. ['project'] (the
    *  checkout's own .claude settings, rules and CLAUDE.md; no ~/.claude settings, hooks, plugins or skills), or null
@@ -4419,8 +4466,27 @@ export class RunHarness extends EventEmitter {
       : modelForEngine(this.claude.model || null, engine, { projectDir: this.projectDir })) || null;
   }
 
-  /** The engine worca's helper jobs run on (model-env.mjs helperEngineFor): Claude on a Cursor run. */
+  /** The engine worca's helper jobs run on (model-env.mjs helperEngineFor): the run's own, null for Cursor (refused). Never moved off an
+   *  off harness: a helper whose engine is off is skipped (_helperRefused), so this still names the engine it wanted. */
   _helperEngine() { return helperEngineFor(this.claude.engine || 'claude'); }
+  /** The helper engine's pick (pickEngine): `{ refusal }` when it is off or cannot do the job, else null. `purpose` 'helper'
+   *  is a locked-down helper; 'repoHelper' one that reads the checkout (the Away decider). A run engine with no helper
+   *  engine (Cursor: helperEngineFor null) is judged as itself, so it is refused with its own words, never moved. */
+  _helperRefusal(purpose = 'helper') {
+    const want = this._helperEngine() || this.claude.engine || 'claude';
+    const picked = pickEngine(want, { purpose, scope: this._offScope() });
+    if (picked.refusal) return picked.refusal;
+    return this._helperEngine() ? null : pickEngine(want, { purpose: 'helper', scope: this._offScope() }).refusal || null;
+  }
+  /** A helper job (`what`: "Run title") that would spawn on an off or unable harness is skipped: the refusal, with one
+   *  run-log line per job and run; null when the helper may run. */
+  _helperRefused(what, purpose = 'helper') {
+    const refusal = this._helperRefusal(purpose);
+    if (!refusal) return null;
+    const text = `${what} skipped: ${refusalWords(refusal)}`;
+    if (!(this._helperSkipped ||= new Set()).has(text)) { this._helperSkipped.add(text); this._log('orchestrator', 'warn', text); }
+    return refusal;
+  }
   /** The helper spawn's engine, plus the run's `bin` only when the helper runs on the run engine: the bin belongs
    *  to the run engine, and a "Claude" helper handed cursor-agent's bin would launch cursor-agent. */
   _helperSpawn() {
@@ -7949,9 +8015,11 @@ export class RunHarness extends EventEmitter {
   async _nightDeciderPair(config) {
     let models = [];
     try { models = await listModels(''); } catch { /* unreadable catalog: a configured id reads as not in it */ }
-    // The decider runs on the helper engine (helperEngineFor: the run's engine, or Claude on a Cursor run), like every
+    // The decider runs on the helper engine (helperEngineFor: the run's engine; Cursor has none and is refused), like every
     // other run-scoped helper job: only that engine's catalog rows can be picked, the run's model counts only when the
     // decider runs on the run's engine and that engine owns it (a Cursor model means nothing to Claude).
+    const refused = this._helperRefused('Away mode review', 'repoHelper');
+    if (refused) return { model: null, effort: null, source: 'none', stale: null, refusal: { code: refused.code, message: refusalWords(refused) } };
     const engine = this._helperEngine();
     const runModel = this._helperRunModel();
     // The decider job (model-jobs.mjs `awayDecider`): the Away settings' pick, else the Deep thinking role (the
@@ -9945,6 +10013,9 @@ export class RunHarness extends EventEmitter {
     // explicit pick (title.mjs resolveTitleModel: the operator escape hatch, verbatim, no catalog check).
     const fromEnv = this._helperEngine() === 'claude' && typeof process.env.WORCA_TITLE_MODEL === 'string' ? process.env.WORCA_TITLE_MODEL.trim() : '';
     const pick = await this._jobModel('title', { withRunModel: true, ...(fromEnv ? { explicit: { model: fromEnv } } : {}) });
+    // The chat's own lockdown on gemini, goose, opencode and qwen; codex and copilot keep their read-only spawn; a refused
+    // engine throws HelperRefused (the caller skips the job first: _helperRefused).
+    const launch = helperLaunch(this._helperEngine() || this.claude.engine || 'claude', { scope: this._offScope() });
     return {
       // §2.1 row 3: fire-and-forget title generation was the one remaining worca-cc
       // process started inside the user's LIVE checkout. Once a run root exists
@@ -9953,8 +10024,9 @@ export class RunHarness extends EventEmitter {
       cwd: this.runCwd ?? this.projectDir,
       signal: this.abort.signal,
       mock: this.claude.mock,
-      // The title runs on the helper engine (helperEngineFor): Claude, Codex, or Claude for a Cursor run.
+      // The title runs on the helper engine (helperEngineFor): the run's own engine; a Cursor run has none and skips it.
       ...this._helperSpawn(),
+      ...launch,
       pick,
       ...(this._helperEngine() !== 'claude' && pick.model ? { model: pick.model, ...(pick.effort ? { effort: pick.effort } : {}) } : {}),
       run: this.opts.titleRunClaude,            // test seam (like nightRunClaude); undefined → runClaude
@@ -9966,7 +10038,7 @@ export class RunHarness extends EventEmitter {
         `title generation failed (${model ? `model ${model}` : 'the CLI default model'}): ${clipMiddle(error?.message || error, 300)}; keeping the provisional title`),
       // Same env policy as the pipeline nodes. Both undefined on an unconfigured
       // project ⇒ byte-identical spawn env (legacy parity).
-      envScrub: this.guardrails?.envScrub || undefined,
+      envScrub: launch.envScrub || this.guardrails?.envScrub || undefined,
       envAllowlist: this.guardrails?.envScrub ? this.guardrails.envAllowlist : undefined,
     };
   }
@@ -10001,7 +10073,7 @@ export class RunHarness extends EventEmitter {
     if (this.opts.titleLocked) { this.state.titleProvisional = false; this._titlePromise = Promise.resolve(); return; }
     if (!prompt || !id) { this._titlePromise = Promise.resolve(); return; }
     this._titlePromise = Promise.resolve()
-      .then(async () => generateTitle(prompt, await this._titleGenOpts()))
+      .then(async () => (this._helperRefused('Run title') ? '' : generateTitle(prompt, await this._titleGenOpts())))
       .then((real) => {
         // No title from the model: a started title that is only the prompt's opening words (ui/server.mjs
         // fallbackRunTitle) is cut to five; one someone gave is kept. It stays provisional, so a resumed run asks again.

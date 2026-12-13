@@ -109,10 +109,24 @@ Agents run on Claude Code by default. The other engines are all in **beta**: Ope
 [CLI agent](#cursor), Google's [Gemini CLI and Qwen Code](#gemini-cli-and-qwen-code),
 [Goose](#goose) and [OpenCode](#opencode).
 
+- Each harness is **Default**, **On** or **Off**. The **default harness** is where a run, and every job that follows it,
+  goes when nothing else is named. **On** runs only when you pick it by hand (a run's Engine, a step's pick, a chat's
+  model). **Off** never runs: not as a run's harness, not for a step pin or a resume, not for a helper job, a scan, a
+  chat or a design. Claude Code can be Off like any other. Turn a harness Off on its tile on Models › Jobs, with
+  Settings › General › Harness, in the user or project setting `enginesOff`, or as a team default
+  (`setup.enginesOff`). A harness cannot be both the default and Off, and not every harness can be Off at once (the
+  [credential broker](credential-broker.md)'s locks count too).
+- **No automatic fallback.** A pick that is Off, locked by the broker, unable to do the job or not ready is refused,
+  or the job is skipped, with the reason. Worca never swaps in another harness: with only OpenCode on, no `claude`
+  starts. A default that is Off in a project is refused, not moved.
+- **Use only this harness** (the ⋯ menu on a harness tile on Models › Jobs, and **Use only this one** in Settings ›
+  General › Harness) makes that harness the default and turns every other harness Off in one click, after a
+  confirmation that names what goes Off. Each of the others can be turned back **On** from its own tile.
 - Pick the run's **default harness** with **Default harness** on New run (Advanced) or
   `--engine claude|codex|copilot|cursor|gemini|goose|opencode|qwen`, or set a default with
   **Default for new runs** (a harness group's ⋯ menu on Models › Catalogue, or beside the
-  harness tiles on Models › Jobs) or in a project's settings. A step whose model pick names a harness runs there
+  harness tiles on Models › Jobs) or in a project's settings. An Off harness is refused as a run's harness (HTTP 409,
+  `engine-off`). A step whose model pick names a harness runs there
   instead ([Per-step harness](#per-step-harness)).
 - Each needs its own CLI installed and signed in; each section below says how.
 - The beta engines hold guardrail rules only in part, so a run under Normal or Strict needs
@@ -121,7 +135,8 @@ Agents run on Claude Code by default. The other engines are all in **beta**: Ope
   Code run with one step on Codex included.
 - Copilot, Cursor, Gemini CLI and Qwen Code report no dollar cost; Goose and OpenCode price
   what they know. Each section's **Cost** note says how worca shows it.
-- Chat runs on every engine but Cursor ([Chat](#chat)).
+- Chat runs on every engine but Cursor ([Chat](#chat)). With **Chat engine** (`askEngine`) unset, a new chat follows
+  the default harness; set it to keep Chat on another one.
 - A model's connection decides which engines can run it
   ([Harnesses, providers and models](#harnesses-providers-and-models)).
 
@@ -178,7 +193,7 @@ counted once.
 - **A group's head** names the harness, its counts (built-in, *custom*, *built-in
   hidden*), the chips *Default* and *Beta*, and its state: *Ready*, or why it is
   not, in short (*Not installed*, *Can't run*, *Not signed in*, *Locked*, else
-  *Not ready*; the full reason is the tooltip). The default harness for new runs
+  *Not ready*; the full reason is the tooltip; *Off* for a harness turned off). The default harness for new runs
   starts open (Claude Code when none is set) and the others folded; a fold is kept
   until the page reloads.
 - **Inside a group**, one sub-header per way of reaching models: the harness's
@@ -206,7 +221,7 @@ counted once.
   open; with no match, *No model matches* offers **Show all**.
 - **The default harness.** A group's ⋯ menu has **Default for new runs**
   (`runEngine`): ticked on the current default, off for a harness that is not
-  ready or that the credential broker turns off. Models › Jobs has the same button
+  ready, that is Off, or that the credential broker turns off. Models › Jobs has the same button
   beside its harness tiles ([The Jobs tab](#the-jobs-tab)); there it is off only for
   the current default and a harness the broker turns off, so a harness that is not
   ready yet can be made the default from Jobs.
@@ -344,8 +359,11 @@ and **3 Plugin** (*Plugin name*, *Version*, *Description*, *Destination folder*)
 **Models › Jobs** says which model does which job, one harness at a time.
 
 - **Harness:** a tile per harness, Claude Code's marked *Best performance* and the
-  others *Beta*, each *Ready*, *Ready · Default for new runs*, or why it is not
-  ready in short (*Not installed*, *Not signed in*, …). Pick
+  others *Beta*, each *Ready*, *Ready · Default for new runs*, *Off*, or why it is not
+  ready in short (*Not installed*, *Not signed in*, …). A tile has **Default
+  harness**, **Turn off** / **Turn on** and a ⋯ menu with **Use only this harness**.
+  An Off tile is dimmed but still opens, so you can turn it back on; only a harness
+  the credential broker locks cannot be picked. Pick
   one to see its jobs. Under the tiles, a line says why that harness cannot start
   runs, beside **Default for new runs**.
 - **Roles:** three tiles, **Deep thinking** (plans and reviews), **Everyday
@@ -362,6 +380,9 @@ and **3 Plugin** (*Plugin name*, *Version*, *Description*, *Destination folder*)
 - **Design** always lists both of its rows, **Design lead** and **Design
   builders**. It shows while the Design flag is on, on every harness Design runs on
   (not Goose).
+- **Skipped jobs.** A helper job whose harness is Off, or cannot do it, does not run, and does not run on another
+  harness instead. Its own surface says why: a run's titles and summaries are left out, the Auto workflow classifier
+  skips the repo, and Away mode's decider is refused (*The question waits for you*).
 - **A picker** lists the harness's featured models, your own and the current pick,
   then **Effort ›** and **More models ›**, where a model whose provider needs a key
   or a sign-in is listed but cannot be picked. Its first item clears the pick
@@ -395,7 +416,7 @@ them: you only set a model elsewhere to override a role.
 Each role tile on Models › Jobs lists these jobs as its **Covers:** line, from the same table the jobs resolve with
 (`src/shared/model-jobs.mjs`). An empty role runs Worca's default for it on Claude Code and Codex; when that cannot run
 (Claude Code signed out), the job is refused with "Set the <role> role in Models › Jobs …", unless the role is "Let
-<tool> decide". Cursor, Gemini, Goose, OpenCode and Qwen runs' helper jobs run on Claude Code and follow Claude's roles.
+<tool> decide". A Gemini CLI, Goose, OpenCode or Qwen Code run's helper jobs run on that harness, on the model its Quick jobs role names (the model floor). A Cursor run's helper jobs are refused: Cursor has no verified lockdown.
 
 Where a slot looks, in order:
 
@@ -1261,7 +1282,7 @@ worca can run pipelines on Cursor's headless CLI agent. Chat does not run on Cur
 
 **Cost.** Cursor reports no cost, so a Cursor run's cost shows as *cost unknown*, never $0.00. A pipeline cost limit cannot count Cursor's spend; the run log says so.
 
-**Helper jobs run on Claude.** On a Cursor run, titles, the run overview, the PR description, the Auto workflow classifier and Away mode's night decider run on Claude, as on a Claude run. They read text worca did not write, and Cursor's shell cannot be switched off. Their models are Claude Code's helper jobs on Models › Jobs. The memory defrag and a workspace scan run on Cursor itself. The memory defrag uses the model you name at start, else Cursor's Quick jobs role (Models › Jobs › Roles), else a Steps override for the memory defragmenter, else Cursor's default model. A workspace scan uses the model you pick, else Cursor's Workspace scan helper slot, then its Everyday tasks role, then its Worca default, else it asks for a model. Pick the engine with the Engine selector in the wizard, the pick-a-model window or Settings › Runs › Workspaces.
+**Helper jobs are refused.** On a Cursor run, titles, the run overview, the PR description, the Auto workflow classifier and Away mode's night decider do not run on Cursor, and do not move to Claude. They read text worca did not write, and Cursor's shell cannot be switched off. The run goes on without them, and Away mode's decider leaves the question for you ("The question waits for you"). The memory defrag and a workspace scan run on Cursor itself. The memory defrag uses the model you name at start, else Cursor's Quick jobs role (Models › Jobs › Roles), else a Steps override for the memory defragmenter, else Cursor's default model. A workspace scan uses the model you pick, else Cursor's Workspace scan helper slot, then its Everyday tasks role, then its Worca default, else it asks for a model. Pick the engine with the Engine selector in the wizard, the pick-a-model window or Settings › Runs › Workspaces.
 
 **What Cursor holds, and what it does not.**
 
@@ -1301,7 +1322,7 @@ Verified on Gemini CLI 0.63.0 (worca's policy file also on 0.71.1) and Qwen Code
 
 **Cost.** Neither CLI reports a cost, only tokens, so the run's cost shows as *cost unknown*, never $0.00. A pipeline cost limit cannot count their spend; the run log says so.
 
-**Helper jobs run on Claude**, as on Cursor: titles, the run overview, the PR description, the Auto workflow classifier and Away mode's night decider. They read text worca did not write, and these CLIs have no read-only mode for a helper job. The memory defrag and a workspace scan run on the engine itself. A workspace scan uses the model you pick, else the engine's Workspace scan helper slot, then its Everyday tasks role, then its Worca default, else it asks for a model. Pick the engine with the Engine selector in the wizard, the pick-a-model window or Settings › Runs › Workspaces.
+**Helper jobs run on the same CLI**, locked down: titles, the run overview, the PR description and the Auto workflow classifier run on Gemini CLI or Qwen Code with only worca's own read-only tools, on the model of the Quick jobs role. The classifier skips the repo, and Away mode's night decider is refused ("The question waits for you"). The memory defrag and a workspace scan run on the engine itself. A workspace scan uses the model you pick, else the engine's Workspace scan helper slot, then its Everyday tasks role, then its Worca default, else it asks for a model. Pick the engine with the Engine selector in the wizard, the pick-a-model window or Settings › Runs › Workspaces.
 
 **What they hold, and what they do not.**
 
@@ -1351,7 +1372,7 @@ worca can run pipelines on [Goose](https://github.com/aaif-goose/goose)'s headle
 
 **A Claude subscription through Goose.** Goose's `claude-acp` provider runs Claude Code under your Claude login through the ACP adapter: install it (`npm install -g @agentclientprotocol/claude-agent-acp`), make sure `claude` is signed in, and use the model id `claude-acp/sonnet` (or `claude-acp/opus`). Claude Code then runs its own tools: they show in the run as Bash, Read, Edit and so on, without their arguments, and your own Claude Code settings, hooks and MCP servers apply to them. worca's MCP servers reach it too. Goose's older `claude-code` provider is deprecated (Goose's own words) and shows no tool calls at all. Running Claude through Goose is mainly a way to test the Goose engine: a Claude run on the Claude engine holds worca's guardrails, Goose's does not.
 
-**Helper jobs run on Claude**, as on Cursor: titles, the run overview, the PR description, the Auto workflow classifier and Away mode's night decider. Goose has no verified read-only mode for text worca did not write.
+**Helper jobs run on Goose**, locked down: titles, the run overview, the PR description and the Auto workflow classifier, on the model of the Quick jobs role. The classifier skips the repo, and Away mode's night decider is refused ("The question waits for you").
 
 **What Goose holds, and what it does not.**
 
@@ -1380,7 +1401,7 @@ worca can run pipelines on [OpenCode](https://opencode.ai) (`opencode run`), bot
 
 **Cost.** OpenCode prices every step from its own price table, and worca books that cost, sub-agents included (worca reads each sub-agent session's cost with `opencode export`, or `opencode session export` on 2.x). A provider OpenCode has no prices for (a custom one in your `opencode.json`) reports $0: add a price to the model on the Models page, and worca uses it.
 
-**Helper jobs run on Claude.** On an OpenCode run, titles, the run overview, the PR description, the Auto workflow classifier and Away mode's night decider run on Claude, as on a Claude run: they read text worca did not write, and no read-only mode of OpenCode has been verified. The memory defrag and a workspace scan run on OpenCode itself. A workspace scan uses the model you pick, else OpenCode's Workspace scan helper slot, then its Everyday tasks role, then its Worca default, else it asks for a model. Pick the engine with the Engine selector in the wizard, the pick-a-model window or Settings › Runs › Workspaces.
+**Helper jobs run on OpenCode.** On an OpenCode run, titles, the run overview, the PR description and the Auto workflow classifier run on OpenCode, locked down to worca's own read-only tools, on the model of the Quick jobs role. The classifier skips the repo, and Away mode's night decider is refused ("The question waits for you"). Agent generation needs a write-capable run adapter, which OpenCode does not have, so it is refused there ("OpenCode cannot run agent generation: it has no write-capable run adapter."). The memory defrag and a workspace scan run on OpenCode itself. A workspace scan uses the model you pick, else OpenCode's Workspace scan helper slot, then its Everyday tasks role, then its Worca default, else it asks for a model. Pick the engine with the Engine selector in the wizard, the pick-a-model window or Settings › Runs › Workspaces.
 
 **What OpenCode holds, and what it does not.**
 
@@ -1405,6 +1426,8 @@ worca can run pipelines on [OpenCode](https://opencode.ai) (`opencode run`), bot
 **Which engine a chat runs on.** Chat runs on Claude Code, and on the engines worca can lock down to its own tools:
 [Codex](#codex), [GitHub Copilot CLI](#github-copilot-cli), [Gemini CLI and Qwen Code](#gemini-cli-and-qwen-code), [Goose](#goose) and
 [OpenCode](#opencode). Pick one in Settings › Chat › Engine & models, or by picking one of its models for a new chat.
+With **Chat engine** (`askEngine`) unset, a new chat follows the default harness (`runEngine`); an Off harness is never
+offered for a chat.
 Cursor models are not offered in Chat: worca has no verified lockdown for Cursor. Nor is an engine whose program is not
 installed on this machine: worca looks for it (the engine's `WORCA_<ENGINE>_BIN`, else its usual name on your `PATH`)
 whenever the model picker loads, without starting it. The picker leaves such an engine out, and a new chat starts on the

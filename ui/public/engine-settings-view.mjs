@@ -1,5 +1,4 @@
 import { icon } from './icons.mjs';
-import { jobRow } from '../../src/shared/model-jobs.mjs';
 import { renderInheritField, readDirtyFields, readInheritField, inheritText, formatPair } from './inherit-field.mjs';
 import { engineLabel, engineChoiceLabel, isBetaEngine, ENGINE_NAMES, MODEL_ENGINE_NAMES, SIGN_IN_ENGINE_NAMES, CHAT_ENGINE_NAMES, ENGINES } from '../../src/shared/engine-switch.mjs';
 import { applyEngineLocks, engineLock } from './engine-locks.mjs';
@@ -13,10 +12,6 @@ export const ENGINE_EFFORTS = Object.freeze({ claude: Object.freeze(['medium', '
   gemini: Object.freeze(['low', 'medium', 'high']), qwen: Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']) });
 // An inherited value's label; an unset one stays null, so the field shows its bare heading.
 const engineName = (v) => (v == null ? null : engineLabel(v));
-// The run's helper jobs, named from the one job table (model-jobs.mjs MODEL_JOBS).
-const RUN_HELPER_JOBS = ['title', 'overview', 'prDescription', 'classifier', 'prTriage', 'awayDecider'].map((id) => jobRow(id).label).join(', ');
-export const helpersNote = (engine) => (engine === 'copilot' ? `Copilot runs its helper jobs (${RUN_HELPER_JOBS}) on its own default model.`
-  : `${engineLabel(engine)} runs its helper jobs (${RUN_HELPER_JOBS}) on Claude. Pick them under Claude Code.`);
 export const JOB_LABELS = Object.freeze({ title: 'Titles', classifier: 'Auto workflow classifier', overview: 'Run overview', prDescription: 'PR description', memoryDefrag: 'Memory defragment', agentGen: 'Agent generation', naming: 'Run naming', commandSummary: 'Command summaries', workspaceScan: 'Workspace scan', requirementsInterview: 'Requirements interview', secondOpinion: 'Second-opinion reviewer' });
 // The setting id of an engine's helper slot, as settings-cascade.mjs names it: memory defragment
 // and workspace scan are runs of their own (spec §3.1 "own-run models"), the rest are utility jobs.
@@ -174,11 +169,6 @@ export function renderEngineSection(host, options) {
     if (jobs.length) {
       const helpers = jobs.map((job) => row(utilityId(engine, job), JOB_LABELS[job] || job, options.defaultLabels?.[engine] || (engine === 'codex' ? `${engineLabel('codex')}'s default model (GPT-5.6 Sol)` : 'the default model'), JOB_HINTS[job]));
       card.append(slotTable(doc, 'engine-helpers', 'Helper jobs', helpers, { what: 'helper job', from, onTest: options.onTest }));
-    } else if (SIGN_IN_ENGINE_NAMES.includes(engine) || engine === 'copilot') {
-      const sec = doc.createElement('section'); sec.className = 'engine-slots engine-helpers';
-      const bar = doc.createElement('div'); bar.className = 'engine-slot-bar'; bar.append(Object.assign(doc.createElement('h4'), { textContent: 'Helper jobs' }));
-      sec.append(bar, Object.assign(doc.createElement('small'), { className: 'hint engine-slot-rest', textContent: helpersNote(engine) }));
-      card.append(sec);
     }
     // options.designEngines: the engines Design builds on, while the design flag is on. Lead and builders, each
     // falling back to its role (Deep thinking, Everyday tasks) and then the engine's default model.
@@ -335,8 +325,9 @@ export function enginePatchToSettingsBody(patch) {
 }
 
 /** Settings › Ask Worca (cascading-settings-design.md D17): the engine new chats start on, and the model each engine's
- *  chats start with. User-only; `defaults` are the catalog's built-in picks, shown as "<value> (default)". */
-export function renderAskEngineSection(host, { catalog = [], askEngine, askModels = {}, defaults = {}, onTest = null, status = null } = {}) {
+ *  chats start with. User-only; `defaults` are the catalog's built-in picks, shown as "<value> (default)". The engine's empty
+ *  choice is "Follow the default harness" (the unset value): `defaultEngine` is the harness it follows now (the run default). */
+export function renderAskEngineSection(host, { catalog = [], askEngine, askModels = {}, defaults = {}, defaultEngine = 'claude', onTest = null, status = null } = {}) {
   const doc = host.ownerDocument; host.replaceChildren();
   // Every chat engine but Claude (engine-switch.mjs `chat`). The catalog lists no Codex model while this codex cannot be
   // locked down for a chat (docs/models.md#codex): a saved Codex choice then starts new chats on Claude, and the card
@@ -363,7 +354,7 @@ export function renderAskEngineSection(host, { catalog = [], askEngine, askModel
   host.append(renderInheritField(doc, { id: 'askEngine', label: 'Engine for new chats', kind: 'select', level: 'user',
     hint: `New chats start here. A chat can move to another engine later, from its model picker.${notes ? ` ${notes}` : ''}`,
     options: [{ value: 'claude', label: engineLabel('claude') }, ...others.map((e) => ({ value: e, label: offered[e] ? engineChoiceLabel(e) : `${engineLabel(e)} (unavailable)` }))],
-    own: askEngine ?? undefined, inherited: { value: 'claude', source: 'default' }, format: engineName }));
+    own: askEngine ?? undefined, inherited: { value: defaultEngine, source: 'default', label: 'Follow the default harness' }, format: engineName }));
   applyEngineLocks(host);
   // The chat models: an engine table like the Engine & models card's, one row per engine and always listed (no switch, nothing folded).
   const rows = [];
@@ -391,4 +382,46 @@ export function askPatchToSettingsBody(patch) {
     if (match) (body.askModels ||= {})[match[1]] = value;
   }
   return body;
+}
+
+/** Settings › General › Harness: the body of the POST that sets the default harness. */
+export const harnessDefaultBody = (engine) => ({ runEngine: engine });
+/** The body of the one POST behind "Use only this one": `engine` is the default and every other harness is off. */
+export const harnessUseOnlyBody = (engine) => ({ runEngine: engine, enginesOff: ENGINE_NAMES.filter((e) => e !== engine) });
+/**
+ * The Harness row (Settings › General, Simple): a default-harness select and "Use only this one". A harness that is off is
+ * named so and cannot be the default (the server would refuse it); turn it on in Models. `onSave(body)` takes each POST body:
+ * a change of the select saves `{ runEngine }`, the button saves `{ runEngine, enginesOff }` in one go.
+ * @param {HTMLElement} host
+ * @param {{ defaultEngine?: string, enginesOff?: string[], onSave?: (body: object) => void, onUseOnly?: (engine: string) => void }} o
+ */
+export function renderHarnessRow(host, { defaultEngine = 'claude', enginesOff = [], onSave = () => {}, onUseOnly = null } = {}) {
+  const doc = host.ownerDocument; host.replaceChildren();
+  const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const off = new Set(enginesOff);
+  const select = el('select', 'select harness-default');
+  select.setAttribute('aria-label', 'Default harness');
+  for (const e of ENGINE_NAMES) {
+    const o = doc.createElement('option'); o.value = e;
+    o.textContent = off.has(e) ? `${engineChoiceLabel(e)} · off` : engineChoiceLabel(e);
+    if (off.has(e)) { o.disabled = true; o.title = `${engineLabel(e)} is off. Turn it on in Models › Jobs to make it the default.`; }
+    select.append(o);
+  }
+  select.value = defaultEngine;
+  const only = el('button', 'btn btn-sm harness-only', 'Use only this one');
+  only.type = 'button';
+  const paint = () => {
+    const alone = ENGINE_NAMES.every((e) => (e === select.value ? !off.has(e) : off.has(e)));
+    only.disabled = alone;
+    only.title = alone ? `${engineLabel(select.value)} is already the only harness on.` : `Make ${engineLabel(select.value)} the default and turn every other harness off. Nothing else will run.`;
+  };
+  select.addEventListener('change', () => { paint(); onSave(harnessDefaultBody(select.value)); });
+  // "Use only" turns every other harness off: the host asks first (a confirm naming what goes off) and offers Undo (`onUseOnly`).
+  only.addEventListener('click', () => { if (only.disabled) return; if (onUseOnly) onUseOnly(select.value); else onSave(harnessUseOnlyBody(select.value)); });
+  paint();
+  const wrap = el('div', 'field drow harness-row');
+  const label = el('label', null, 'Default harness');
+  const wrapSelect = el('div', 'select-wrap'); wrapSelect.append(select);
+  wrap.append(label, el('small', 'hint drow-help', 'Runs, chats and helper jobs use this harness unless a pick says otherwise. Models › Jobs turns harnesses on and off.'), wrapSelect, only);
+  host.append(wrap);
 }
