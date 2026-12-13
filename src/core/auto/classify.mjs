@@ -349,7 +349,7 @@ export async function classifyTask(input, deps = {}) {
     try {
       const res = await run({
         cwd, systemPrompt, prompt, model, modelEnv: onClaude ? (modelEnv ?? resolveModelEnv(model, { tag: bridgeTag || undefined })) : undefined,
-        // helperLaunch: gemini/goose/opencode/qwen run locked down like their chat, codex/copilot keep the read-only spawn.
+        // helperLaunch: goose/opencode/qwen run locked down like their chat, codex/copilot keep the read-only spawn.
         // A locked-down chat's classifier (ask/workflow-deps.mjs) runs on that chat's engine through the chat's own
         // lockdown with no MCP server (askLockdown): text only, no read-only helper mode needed.
         ...(onClaude ? {} : { ...launch, ...(askLockdown ? { askLockdown: true } : {}), ...(mcpConfigPath ? { mcpConfigPath } : {}) }),

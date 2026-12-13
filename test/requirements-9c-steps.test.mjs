@@ -300,7 +300,7 @@ test('a brief made with a Codex choice runs read-only with the files server and 
   const b = getBrief('project', KEY);
   assert.equal(b.engine, 'codex');
   assert.equal(b.model, 'gpt-x');
-  // no choice with Default engine gemini (cannot read the repo): the brief fails with its sentence, never made on Claude
+  // no choice with Default engine gemini (AGY, not a Requirements engine): the brief fails with its sentence, never made on Claude
   const KEY2 = 'brief-9c0002';
   setContext('project', KEY2, { lookAtCode: true });
   const r3 = fakeRunner([reply]);
@@ -309,7 +309,7 @@ test('a brief made with a Codex choice runs read-only with the files server and 
   assert.equal(r3.calls.length, 0, 'nothing ran, on Gemini or on Claude');
   const refused = getBrief('project', KEY2);
   assert.equal(refused.error.code, 'NOT_READY');
-  assert.equal(refused.error.message, "Gemini CLI can't read the repo, so it can't make a Product brief.");
+  assert.equal(refused.error.message, "Antigravity (AGY) can't run Requirements. Change the model.");
   assert.equal(briefSystemPrompt('claude'), BRIEF_SYSTEM_PROMPT);
 });
 

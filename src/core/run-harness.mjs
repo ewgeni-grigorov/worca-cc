@@ -10113,7 +10113,7 @@ export class RunHarness extends EventEmitter {
     // explicit pick (title.mjs resolveTitleModel: the operator escape hatch, verbatim, no catalog check).
     const fromEnv = this._helperEngine() === 'claude' && typeof process.env.WORCA_TITLE_MODEL === 'string' ? process.env.WORCA_TITLE_MODEL.trim() : '';
     const pick = await this._jobModel('title', { withRunModel: true, ...(fromEnv ? { explicit: { model: fromEnv } } : {}) });
-    // The chat's own lockdown on gemini, goose, opencode and qwen; codex and copilot keep their read-only spawn; a refused
+    // The chat's own lockdown on goose, opencode and qwen; codex and copilot keep their read-only spawn; a refused
     // engine throws HelperRefused (the caller skips the job first: _helperRefused).
     const launch = helperLaunch(this._helperEngine() || this.claude.engine || 'claude', { scope: this._offScope() });
     return {
