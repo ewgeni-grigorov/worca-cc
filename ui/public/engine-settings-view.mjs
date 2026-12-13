@@ -2,6 +2,7 @@ import { icon } from './icons.mjs';
 import { renderInheritField, readDirtyFields, readInheritField, inheritText, formatPair } from './inherit-field.mjs';
 import { engineLabel, engineChoiceLabel, isBetaEngine, ENGINE_NAMES, MODEL_ENGINE_NAMES, SIGN_IN_ENGINE_NAMES, CHAT_ENGINE_NAMES, ENGINES } from '../../src/shared/engine-switch.mjs';
 import { applyEngineLocks, engineLock } from './engine-locks.mjs';
+import { openMenu } from './workflows/menu.mjs';
 import { MODEL_ROLES, ROLE_LABELS, ROLE_HINTS, ROLE_HARNESSES, roleOfSettingId, decidesLabel, toolDecidesText, isCliDecides } from '../../src/shared/model-roles.mjs';
 const roleLabelText = (role) => `From ${ROLE_LABELS[role]}`;
 // The own-sign-in engines have no effort flag, except Goose and OpenCode.
@@ -401,16 +402,21 @@ export function askPatchToSettingsBody(patch) {
 
 /** Settings › General › Harness: the body of the POST that sets the default harness. */
 export const harnessDefaultBody = (engine) => ({ runEngine: engine });
-/** The body of the one POST behind "Use only this one": `engine` is the default and every other harness is off. */
+/** The body of the one POST behind "Use only…": `engine` is the default and every other harness is off. */
 export const harnessUseOnlyBody = (engine) => ({ runEngine: engine, enginesOff: ENGINE_NAMES.filter((e) => e !== engine) });
 /**
- * The Harness row (Settings › General, Simple): a default-harness select and "Use only this one". A harness that is off is
- * named so and cannot be the default (the server would refuse it); turn it on in Models. `onSave(body)` takes each POST body:
- * a change of the select saves `{ runEngine }`, the button saves `{ runEngine, enginesOff }` in one go.
+ * The Harness row (Settings › General, Simple): a default-harness select and "Use only…". A harness that is off is named so
+ * in the select and cannot be the default there (the server would refuse it); turn it on in Models. "Use only…" opens a list
+ * of every harness, by the rule Models › Catalogue and Jobs follow: an Off harness may be picked (it is turned on and made
+ * the default, every other one off); one that is not ready (`notReady`: engine -> short word) or that the credential broker
+ * locks (`locked`: engine -> reason) is greyed with why, and so is the one that already is the only harness on.
+ * `onSave(body)` takes each POST body: a change of the select saves `{ runEngine }`; a pick in the list saves
+ * `{ runEngine, enginesOff }` in one go, or hands the harness to `onUseOnly` (the host's confirm and Undo).
  * @param {HTMLElement} host
- * @param {{ defaultEngine?: string, enginesOff?: string[], onSave?: (body: object) => void, onUseOnly?: (engine: string) => void }} o
+ * @param {{ defaultEngine?: string, enginesOff?: string[], notReady?: Record<string,string>, locked?: Record<string,string>,
+ *   onSave?: (body: object) => void, onUseOnly?: (engine: string) => void }} o
  */
-export function renderHarnessRow(host, { defaultEngine = 'claude', enginesOff = [], onSave = () => {}, onUseOnly = null } = {}) {
+export function renderHarnessRow(host, { defaultEngine = 'claude', enginesOff = [], notReady = {}, locked = {}, onSave = () => {}, onUseOnly = null } = {}) {
   const doc = host.ownerDocument; host.replaceChildren();
   const el = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const off = new Set(enginesOff);
@@ -423,17 +429,26 @@ export function renderHarnessRow(host, { defaultEngine = 'claude', enginesOff = 
     select.append(o);
   }
   select.value = defaultEngine;
-  const only = el('button', 'btn btn-sm harness-only', 'Use only this one');
+  const only = el('button', 'btn btn-sm harness-only', 'Use only…');
   only.type = 'button';
-  const paint = () => {
-    const alone = ENGINE_NAMES.every((e) => (e === select.value ? !off.has(e) : off.has(e)));
-    only.disabled = alone;
-    only.title = alone ? `${engineLabel(select.value)} is already the only harness on.` : `Make ${engineLabel(select.value)} the default and turn every other harness off. Nothing else will run.`;
+  only.setAttribute('aria-haspopup', 'menu');
+  only.title = 'Make one harness the default and turn every other harness off. Nothing else will run.';
+  const why = (e) => {
+    if (locked && locked[e]) return 'Locked';
+    if (notReady && notReady[e]) return notReady[e];
+    if (ENGINE_NAMES.every((x) => (x === e ? !off.has(x) : off.has(x)))) return 'Already the only one on';
+    return '';
   };
-  select.addEventListener('change', () => { paint(); onSave(harnessDefaultBody(select.value)); });
-  // "Use only" turns every other harness off: the host asks first (a confirm naming what goes off) and offers Undo (`onUseOnly`).
-  only.addEventListener('click', () => { if (only.disabled) return; if (onUseOnly) onUseOnly(select.value); else onSave(harnessUseOnlyBody(select.value)); });
-  paint();
+  select.addEventListener('change', () => { onSave(harnessDefaultBody(select.value)); });
+  // A pick turns every other harness off: the host asks first (a confirm naming what goes off) and offers Undo (`onUseOnly`).
+  const use = (e) => { if (onUseOnly) onUseOnly(e); else onSave(harnessUseOnlyBody(e)); };
+  only.addEventListener('click', () => {
+    openMenu({ doc, anchor: only, align: 'start', label: 'Use only', items: ENGINE_NAMES.map((e) => {
+      const bar = why(e);
+      return { label: engineLabel(e), disabled: !!bar, hint: bar || (off.has(e) ? 'Off · turns on' : ''),
+        title: locked && locked[e] ? locked[e] : undefined, onSelect: () => use(e) };
+    }) });
+  });
   const wrap = el('div', 'field drow harness-row');
   const label = el('label', null, 'Default harness');
   const wrapSelect = el('div', 'select-wrap'); wrapSelect.append(select);

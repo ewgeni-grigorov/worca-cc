@@ -4263,13 +4263,23 @@ export class RunHarness extends EventEmitter {
     const engine = this.claude.engine;
     if (engine !== 'opencode' || (typeof this.claude.model === 'string' && this.claude.model.trim())) return null;
     let model = null;
+    let chosen = false;   // the person's own pick (their OpenCode Chat slot or role), not a default worca fills in
     try {
       const chat = resolveJobModel('chat', { engine: 'opencode' });
-      if (chat && typeof chat.model === 'string' && chat.model.trim()) model = chat.model;
+      if (chat && typeof chat.model === 'string' && chat.model.trim()) {
+        model = chat.model;
+        chosen = chat.source === 'slot' || chat.source === 'role' || chat.source === 'explicit';
+      }
     } catch { model = null; }
-    // Never OpenCode Zen (opencode/…), from the chat slot either: that is exactly the default this gate exists to avoid
-    // sending code to opencode.ai.
-    if (model && (OPENCODE_ZEN_RE.test(model) || !modelForEngine(model, 'opencode', { projectDir: this.projectDir }))) model = null;
+    // OpenCode Zen (opencode/…) sends the code to opencode.ai. A Zen model the person picked for OpenCode's Chat slot or a
+    // role is their choice and is taken (the log says where the code goes); one worca would fill in by itself never is —
+    // that is exactly the default this gate exists to avoid.
+    if (model && !modelForEngine(model, 'opencode', { projectDir: this.projectDir })) model = null;
+    if (model && OPENCODE_ZEN_RE.test(model) && !chosen) model = null;
+    if (model && OPENCODE_ZEN_RE.test(model)) {
+      this._log('orchestrator', 'warn',
+        `engine opencode: this run uses ${model}, an OpenCode Zen model picked for OpenCode's roles: the code is sent to opencode.ai; pick a model of your own provider to keep it there`);
+    }
     if (!model) {
       try {
         const rows = await listModels(this.projectDir || '');

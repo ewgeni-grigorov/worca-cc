@@ -183,7 +183,7 @@ already running waits for a free agent before it starts its next section.
 
 ## Engines
 
-A design builds on the engine that is **Default for new runs** (Models › Catalogue, a harness group's ⋯ menu), or on
+A design builds on the **Default harness** (Models › Catalogue, a harness group's ⋯ menu), or on
 its project's own **Default engine**, as it is when the design is created. Claude runs as is. Every other engine
 needs **Allow unguarded** when a design is created, once, because it cannot be held to worca's rules. When you send,
 a dialog names the engine and what it cannot hold: **Allow unguarded** creates the design on that engine anyway,

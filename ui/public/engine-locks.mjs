@@ -1,8 +1,9 @@
 // Harnesses this instance will not run as asked, by kind (GET /api/engine-locks rows `{ engine, reason, kind }`, or GET
 // /api/engines rows `{ name, broker: true, reason }`):
 //   'broker'  the credential broker is on and only Claude Code spends through it: every engine picker disables it.
-//   'off'     switched off in Models › Jobs: a picker marks it and keeps it clickable (that is how it is turned on again);
-//             the server refuses a start on it with a reason.
+//   'off'     switched off in Models › Jobs: a settings picker marks it and keeps it clickable (that is how it is turned on
+//             again); New run's harness select (#engineSelect) disables it, since a run cannot start there. The server
+//             refuses a start on it with a reason either way.
 
 const locks = new Map();   // engine -> { reason, kind }
 const marked = new WeakSet();   // the options this file has disabled or titled, so a lifted lock can be undone
@@ -38,8 +39,9 @@ export function engineOff(engine) { return locks.get(engine)?.kind === 'off' ? l
 export function engineLockRows() { return [...locks].map(([name, l]) => ({ name, reason: l.reason, kind: l.kind })); }
 
 /** Mark a picker's locked options: a broker lock disables the option (title says why), an off one only carries the title
- *  and the suffix. Returns whether the selected option is now a broker-locked one, so the caller can move off it. */
-export function lockEngineOptions(select) {
+ *  and the suffix, and is disabled too with `disableOff` (a picker that starts something, not one that sets a default).
+ *  Returns whether the selected option is now a broker-locked one, so the caller can move off it. */
+export function lockEngineOptions(select, { disableOff = false } = {}) {
   if (!select || !select.options) return false;
   for (const o of select.options) {
     const lock = locks.get(o.value);
@@ -50,7 +52,7 @@ export function lockEngineOptions(select) {
       continue;
     }
     marked.add(o);
-    o.disabled = lock.kind === 'broker';
+    o.disabled = lock.kind === 'broker' || (disableOff && lock.kind === 'off');
     o.title = lock.reason;
     o.textContent += lock.kind === 'broker' ? SUFFIX_BROKER : SUFFIX_OFF;
   }
@@ -60,5 +62,5 @@ export function lockEngineOptions(select) {
 /** Lock every engine picker under `root`. */
 export function applyEngineLocks(root = globalThis.document) {
   if (!root || !root.querySelectorAll) return;
-  for (const s of root.querySelectorAll(PICKERS)) lockEngineOptions(s);
+  for (const s of root.querySelectorAll(PICKERS)) lockEngineOptions(s, { disableOff: s.id === 'engineSelect' });
 }

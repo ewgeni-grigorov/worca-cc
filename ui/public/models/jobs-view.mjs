@@ -1,5 +1,5 @@
 // ui/public/models/jobs-view.mjs — the Jobs tab drawn (models-menu P6, DESIGN JOB-1…JOB-10, VIS-4) from the view
-// model jobs-model.mjs buildJobs makes: the harness tiles with the harness line and "Default for new runs", the three
+// model jobs-model.mjs buildJobs makes: the harness tiles with the harness line and "Default harness", the three
 // role tiles, one card of divided rows per kind of job (Steps, Helper jobs, Design) with the line that says what the
 // rest do, and the one save bar. Pure DOM on the document it is given: nothing is fetched and no listener is bound
 // on the tab (app.js delegates its clicks on the root and reads data-setting / data-section). Also the "Override a
@@ -70,7 +70,7 @@ function harnessLine(doc, vm, { onDefaultHarness, onToggleOff, onUseOnly } = {})
   more.setAttribute('aria-expanded', 'false');
   more.append(icon(doc, 'more', 16));
   more.disabled = !vm.canUseOnly;
-  if (more.disabled && str(vm.toggleTitle)) more.title = vm.toggleTitle;
+  if (more.disabled && str(vm.useOnlyTitle)) more.title = vm.useOnlyTitle;
   const menu = make(doc, 'div', 'menu mdl-harness-menu');
   menu.setAttribute('role', 'menu');
   menu.hidden = true;

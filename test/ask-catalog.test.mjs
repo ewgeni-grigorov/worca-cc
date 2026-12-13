@@ -292,7 +292,7 @@ test('askCatalog: an Ask engine that is not installed or has no model is refused
   assert.equal(cat.askEngine, 'codex', 'the default harness stays named');
   assert.equal(cat.askEngineRefusal.code, 'engine-cannot');
   assert.equal(cat.askEngineRefusal.engine, 'codex');
-  assert.match(cat.askEngineRefusal.message, /OpenAI Codex is not ready/);
+  assert.equal(cat.askEngineRefusal.message, 'Codex CLI not found', 'the engine\'s own not-installed reason');
   assert.equal(cat.default, null);
   writeUser({ askEngine: 'codex' });
   const picked = await mkModels({ notInstalled: (e) => (e === 'codex' ? 'Codex CLI not found' : null) }).askCatalog();
@@ -300,6 +300,16 @@ test('askCatalog: an Ask engine that is not installed or has no model is refused
   assert.equal(picked.askEngineRefusal.code, 'engine-cannot');
   writeUser({});
   assert.equal('askEngineRefusal' in await mkModels({ notInstalled: (e) => (e === 'codex' ? 'x' : null) }).askCatalog(), false, 'an unused engine that is not installed says nothing');
+});
+
+test('askCatalog: a refusal says why: the engine is not installed, or it has no model for Chat yet', async () => {
+  writeUser({ runEngine: 'opencode' });
+  const none = await mkModels({ notInstalled: () => null }).askCatalog();
+  assert.equal(none.askEngine, 'opencode');
+  assert.equal(none.askEngineRefusal.engine, 'opencode');
+  assert.match(none.askEngineRefusal.message, /OpenCode has no model for Chat yet\. Add one/);
+  const missing = await mkModels({ notInstalled: (e) => (e === 'opencode' ? 'OpenCode is not installed: opencode was not found.' : null) }).askCatalog();
+  assert.equal(missing.askEngineRefusal.message, 'OpenCode is not installed: opencode was not found.');
 });
 
 test('askCatalog: an Ask engine that is off gives askEngineRefusal and no fallback (I1, I2)', async () => {

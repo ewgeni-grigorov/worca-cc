@@ -269,6 +269,13 @@ export function createAskModels({
     // A broker-locked pick is the credential broker's, not the person's choice: new chats move to an engine that may run, as
     // before (recorded in docs/chat.md). Only an engine that is off, not ready or not a chat harness is refused.
     const refusal = picked.refusal && !brokerEngineRefusal(picked.refusal.engine) ? picked.refusal : null;
+    // "Not ready" in words a person can act on: the engine's own not-installed reason, else the missing chat model.
+    const askRefusalWords = (r) => {
+      if (r.code !== 'engine-cannot' || r.why !== 'not ready') return refusalWords(r);
+      if (notReady[r.engine]) return notReady[r.engine];
+      if (!byEngine[r.engine] && !refusals[r.engine]) return `${engineLabel(r.engine)} has no model for Chat yet. Add one with Models › Catalogue › Add model.`;
+      return refusalWords(r);
+    };
     const on = (e) => !pickEngine(e, { purpose: 'chat' }).refusal;
     const usable = (e) => on(e) && ready(e);
     let askEngine;
@@ -283,7 +290,7 @@ export function createAskModels({
       }
     }
     return { models, efforts: [...EFFORTS], default: refusal ? null : byEngine[askEngine], defaults: byEngine, askEngine,
-      ...(refusal ? { askEngineRefusal: { ...refusal, message: refusalWords(refusal) } } : {}),
+      ...(refusal ? { askEngineRefusal: { ...refusal, message: askRefusalWords(refusal) } } : {}),
       ...(Object.keys(refusals).length ? { refusals } : {}),
       ...(Object.keys(notReady).length ? { notReady, setupDocs } : {}),
       ...(unavailable.length ? { unavailable } : {}) };

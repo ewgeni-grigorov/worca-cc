@@ -6,6 +6,7 @@
 // a document, the one they are given. modelTrigger is the button that opens it on the Chat run card, New run's Agents
 // rows and the Requirements run setup; the Workflows view brings its own. Readiness comes in as rows (GET /api/engines,
 // through a getter the host serves) and is never fetched here.
+import { harnessListing } from '../harness-listing.mjs';
 import { runsOn, harnessesOf, modelGroups, effortsOn, HARNESS_EFFORTS, SIGNIN_LABELS } from '../../../src/shared/connections.mjs';
 import { MODEL_ENGINE_NAMES, engineLabel } from '../../../src/shared/engine-switch.mjs';
 import { modelName } from './model-picker.mjs';
@@ -40,11 +41,12 @@ function providerStatus(engine, name, models, rawRows, engines) {
 }
 
 /** One entry per listed model harness (MODEL_ENGINE_NAMES order): its providers (modelGroups of the rows it runs, its
- *  own sign-in first when no group is), each provider's models and status word. A harness whose readiness row says not
- *  ready is left out, unless it is the default harness or the one `current` runs on; with no rows (not read yet), or no
- *  row for it, nothing is known and it is listed. locks: [{ name, reason, kind: 'broker'|'off' }] (engine-locks.mjs
- *  engineLockRows): a broker lock locks the harness (as a readiness row's `broker` does); an off one only sets `off` (its
- *  reason): the harness and its models stay pickable, the server says why a run on it is refused. → ColumnHarness[] */
+ *  own sign-in first when no group is), each provider's models and status word. Which harnesses are listed follows
+ *  Chat's rules (harness-listing.mjs): one switched Off, or whose program is not installed here, is left out, unless it
+ *  is the default harness or the one `current` runs on; installed but signed out stays; with no rows (not read yet), or
+ *  no row for it, nothing is known and it is listed. locks: [{ name, reason, kind: 'broker'|'off' }] (engine-locks.mjs
+ *  engineLockRows): a broker lock locks the harness (as a readiness row's `broker` does); an off one that is still listed
+ *  (the run's or the pick's) sets `off` (its reason), so the picker says why a run on it is refused. → ColumnHarness[] */
 export function harnessTree(catalog, { defaultEngine = 'claude', engines = null, current = null, locks = [] } = {}) {
   const lockOf = (engine, kind) => (Array.isArray(locks) ? locks : []).find((l) => l && l.name === engine && (l.kind === 'off' ? 'off' : 'broker') === kind);
   const rows = rowsOf(catalog);
@@ -53,7 +55,12 @@ export function harnessTree(catalog, { defaultEngine = 'claude', engines = null,
   const lostOn = (current && str(current.engine)) || defaultEngine;
   const readiness = (engine) => (Array.isArray(engines) ? engines.find((e) => e && e.name === engine) || null : null);
   const kept = new Set([defaultEngine, curModel ? pickHarness(current, { catalog: rows, defaultEngine }) : defaultEngine]);
-  const listed = (engine) => kept.has(engine) || !readiness(engine) || !!readiness(engine).ready;
+  // Chat's rules (harness-listing.mjs): an Off harness and one not installed here are left out, unless the run or the
+  // pick is on it; installed but signed out stays.
+  const offNames = (Array.isArray(locks) ? locks : []).filter((l) => l && l.kind === 'off').map((l) => l.name);
+  // A readiness row that says the broker bars it is left out too (unless kept), as before.
+  const listed = (engine) => harnessListing(engine, { off: offNames, readiness: Array.isArray(engines) ? engines : null, keep: [...kept] }) === 'list'
+    && (kept.has(engine) || !readiness(engine)?.broker);
   return MODEL_ENGINE_NAMES.filter(listed).map((engine) => {
     const rowOf = readiness(engine);
     const locked = rowOf && rowOf.broker ? str(rowOf.reason) : str(lockOf(engine, 'broker')?.reason);

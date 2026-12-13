@@ -1140,6 +1140,13 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
         return true;
       }
     }
+    // A new chat whose Ask engine is refused sends nothing until a model is picked by hand (no fallback to another engine).
+    const refusedNow = !queued && askRefusalNow();
+    if (refusedNow) {
+      setComposerMsg(typeof refusedNow.message === 'string' && refusedNow.message ? refusedNow.message : 'This chat cannot run: pick a model.');
+      updateSendStop();
+      return false;
+    }
     // Attached Requirements features: a stale one (archived, deleted, not Ready, in another scope) blocks the send until
     // it is removed. The statuses are read fresh first; a failed read keeps what is known (the server decides at commit).
     if (!queued && attachStore.get().items.length && requirementsOn()) {
@@ -3251,6 +3258,14 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
     const r = st.catalog && st.catalog.askEngineRefusal;
     return !!r && r.code === 'engine-off' && r.engine === engine;
   }
+  /** The catalog's refusal of the Ask engine (askEngineRefusal: off, not installed, no model) while it decides this chat:
+   *  a new chat with no model picked by hand. Nothing falls back: the panel's cold-start pick (a Claude model) is never
+   *  shown or sent in its place. A model the person picks (pickerExplicit) or the chat's own (a thread) decides instead. */
+  function askRefusalNow() {
+    const r = st.catalog && st.catalog.askEngineRefusal;
+    if (!r || typeof r.engine !== 'string' || st.pickerExplicit || st.pickerFromThread || activeEngine()) return null;
+    return r;
+  }
   /** pickerGroups' options now: an engine whose CLI is not installed here is shown only to the chat already on it. */
   function groupOpts() { return { active: activeEngine(), notReady: st.catalog && st.catalog.notReady, current: st.picker.model }; }
 
@@ -3270,6 +3285,26 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
         delete btn.dataset.engine;
         btn.dataset.setup = '';
         const name = `${SET_UP_HARNESS}: no harness on this machine can run a chat yet`;
+        btn.setAttribute('aria-label', name);
+        setTip(btn, name);
+      }
+      if (el.fitBar) el.fitBar();
+      return;
+    }
+    // A new chat whose Ask engine is refused: the button names that engine and why, never a model of another engine.
+    const refused = askRefusalNow();
+    if (refused) {
+      const label = pickerEngineLabel(refused.engine);
+      el.modelBtnLabel.textContent = `${label} ⚠`;
+      el.modelBtnEffort.textContent = '';
+      el.modelBtnEffort.hidden = true;
+      el.modelBtnEngine.textContent = '';
+      el.modelBtnEngine.hidden = true;
+      if (el.modelBtnMark) { el.modelBtnMark.remove(); el.modelBtnMark = null; }
+      if (btn) {
+        btn.dataset.engine = refused.engine;
+        delete btn.dataset.setup;
+        const name = `${label} · ${typeof refused.message === 'string' && refused.message ? refused.message : 'cannot run this chat'}`;
         btn.setAttribute('aria-label', name);
         setTip(btn, name);
       }
@@ -3822,7 +3857,12 @@ export function createAskPanel({ doc, win, fetch, sendWs, confirm, getPageContex
           panel.appendChild(make('div', 'ask-pop-divider'));
         }
         if (g) {
-          if (sections.length > 1) panel.appendChild(withMark(make('div', 'ask-pop-group', g.label), g.engine));
+          // One engine goes unheaded, unless a refusal of another engine leads the menu: its models must not read as
+          // that engine's (Claude Code's under "OpenCode has no model for Chat yet").
+          const refusedOther = askRefusalNow();
+          if (sections.length > 1 || (refusedOther && refusedOther.engine !== g.engine)) {
+            panel.appendChild(withMark(make('div', 'ask-pop-group', g.label), g.engine));
+          }
           leadWithSetup(g);
           const split = sectionSplit(g, activeEngine());
           appendByConnection(split.primary, g.engine);

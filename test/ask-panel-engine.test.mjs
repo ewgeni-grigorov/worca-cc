@@ -943,3 +943,44 @@ test('a new chat whose Ask engine is off shows the catalog\'s refusal line (askE
   modelBtn(ctx).click(); await ctx.tick();
   assert.equal(ctx.doc.querySelector('.ask-pop-model [data-ask-refusal]').textContent, message);
 });
+
+test('a new chat whose default engine is refused (OpenCode with no model) shows the refusal, never a Claude model, and does not send', async () => {
+  const message = 'OpenCode has no model for Chat yet. Add one with Models › Catalogue › Add model.';
+  const catalog = { ...CATALOG_X, askEngine: 'opencode', default: null,
+    askEngineRefusal: { code: 'engine-cannot', engine: 'opencode', purpose: 'chat', why: 'not ready', message } };
+  const sent = [];
+  const ctx = makePanel({ fetchHandler: freshHandler({ catalog, sent }) });
+  await openPanel(ctx);
+  const btn = modelBtn(ctx);
+  assert.doesNotMatch(btn.textContent, /Opus/, 'no silent move to Claude Code');
+  assert.equal(btn.dataset.engine, 'opencode');
+  assert.match(btn.getAttribute('aria-label'), /OpenCode has no model for Chat yet/);
+  ctx.doc.querySelector('textarea.ask-input').value = 'hello';
+  ctx.doc.querySelector('[data-ask-send]').click();
+  for (let i = 0; i < 4; i++) await ctx.tick();
+  assert.equal(sent.length, 0, 'nothing is sent while the engine is refused');
+  assert.equal(ctx.doc.querySelector('.ask-composer-msg').textContent, message);
+  // A model picked by hand on a harness that is on is the person's choice: it runs.
+  await openSelector(ctx);
+  assert.equal(ctx.doc.querySelector('.ask-pop-model [data-ask-refusal]').textContent, message, 'the menu leads with why');
+  if (ctx.doc.querySelector('.ask-pop-model [data-ask-engine-group="claude"]')) await openEngine(ctx, 'claude');
+  pickItem(ctx, 'Opus 5.5');
+  ctx.doc.querySelector('textarea.ask-input').value = 'hello';
+  ctx.doc.querySelector('[data-ask-send]').click();
+  for (let i = 0; i < 4; i++) await ctx.tick();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].model, 'claude-opus-5-5');
+});
+
+test('a refused Ask engine: the models listed under the refusal are headed by their own harness, even when it is the only one', async () => {
+  const message = 'OpenCode has no model for Chat yet. Add one with Models › Catalogue › Add model.';
+  // Only Claude Code has models (every other harness off or without one): one section, which would otherwise go unheaded.
+  const catalog = { ...CATALOG, models: [CATALOG.models[0]], askEngine: 'opencode', default: null,
+    askEngineRefusal: { code: 'engine-cannot', engine: 'opencode', purpose: 'chat', why: 'not ready', message } };
+  const ctx = makePanel({ fetchHandler: freshHandler({ catalog }) });
+  await openPanel(ctx);
+  await openSelector(ctx);
+  assert.equal(ctx.doc.querySelector('.ask-pop-model [data-ask-refusal]').textContent, message);
+  assert.deepEqual(groups(ctx), ['Claude Code'], 'Opus 5.5 is not presented as an OpenCode model');
+  assert.deepEqual(names(ctx), ['Opus 5.5']);
+});

@@ -98,6 +98,8 @@ import { HELPER_JOBS } from '../../src/shared/model-jobs.mjs';
 import { remoteOnlyNames } from './source-branch-picker.mjs';
 import { CHAT_SOURCE_BRANCH_SETTING, CHAT_SOURCE_BRANCH_INFO, CHAT_SOURCE_BRANCH_MODES, CHAT_SOURCE_BRANCH_LABELS, DEFAULT_CHAT_SOURCE_BRANCH } from '../../src/shared/chat-source-branch.mjs';
 import { paintMarkedSelect } from './models/brand-marks.mjs';
+import { notReadyWord } from './models/harness-state.mjs';
+import { harnessListing } from './harness-listing.mjs';
 import { telemetrySlotHtml, paintTelemetry } from './run-telemetry-view.mjs';
 import { copyButton, copyFromButton, flashCopy, writeClipboard } from './copy-button.mjs';
 import { paintSessionsTab, sessionsTabVisible, sessionsBadge, sessionRowLine, sessionRowEl } from './run-sessions-view.mjs';
@@ -598,6 +600,10 @@ let newPipelinePrefill = null; // one-shot card → New Pipeline handoff (§10.2
 // their status words and broker locks read the raw rows through readyEngineRows, kept from the same answer.
 let engineReady = null; let engineReadyAt = 0; let engineReadyLoading = null; const engineReadyWaiters = new Set();
 let engineReadyRows = null;   // the raw GET /api/engines rows: null until an answer with an `engines` array
+let allEngineOptions = null;  // New run's harness <option>s, every one, in order (listInstalledEngines shows the installed ones)
+const ENGINE_SETUP_PREFIX = 'setup:';   // New run's "<harness>: set up…" rows (listInstalledEngines)
+const engineSetupOptions = new Map();   // engine -> its "set up…" <option>, made once
+let engineSetupGroup = null;
 function readyEngines(onLoad) {
   if (Date.now() - engineReadyAt < 60_000) return engineReady;
   if (typeof onLoad === 'function') engineReadyWaiters.add(onLoad);
@@ -5084,13 +5090,53 @@ if (el.memoryScopeSeg) {
   });
 }
 
+// New run's harness select lists the harnesses by Chat's rules (harness-listing.mjs, shared with the Agents step picker):
+// - an Off harness is left out (it never runs), unless the run is on it: then it shows, marked Off, so the form says why;
+// - one whose program is not installed here (readiness `cause: 'missing'`, GET /api/engines) goes under "Not installed"
+//   as "<harness>: set up…", which opens its setup dialog (Models › Jobs for one with no dialog) and keeps the run's pick;
+// - installed but signed out stays: it is one step from running.
+// Until the readiness is read, nothing counts as missing. The options are moved, not rebuilt, so their Beta mark stays
+// on them; the Off marks are applied again after each listing.
+function listInstalledEngines() {
+  const select = el.engineSelect;
+  if (!select) return;
+  allEngineOptions ||= [...select.options];
+  const how = (o) => harnessListing(o.value, { off: enginesOffNow(), readiness: engineReadyRows, keep: [state.engine] });
+  const nodes = allEngineOptions.filter((o) => how(o) === 'list');
+  const toSetUp = allEngineOptions.filter((o) => how(o) === 'setup');
+  if (toSetUp.length) {
+    engineSetupGroup ||= Object.assign(document.createElement('optgroup'), { label: 'Not installed' });
+    engineSetupGroup.replaceChildren(...toSetUp.map((o) => {
+      let opt = engineSetupOptions.get(o.value);
+      if (!opt) {
+        opt = document.createElement('option');
+        opt.value = `${ENGINE_SETUP_PREFIX}${o.value}`;
+        opt.textContent = `${engineLabel(o.value)}: set up…`;
+        engineSetupOptions.set(o.value, opt);
+      }
+      return opt;
+    }));
+    nodes.push(engineSetupGroup);
+  }
+  select.replaceChildren(...nodes);
+  // An option that was out of the list missed the lock marks of that time: a harness turned back on would come back
+  // greyed and marked Off. Mark the list as it is now (New run's select disables Off, as applyEngineLocks does).
+  lockEngineOptions(select, { disableOff: true });
+  select.value = state.engine;
+}
+/** A "set up…" row of New run's harness select: open that harness's setup, the run's harness unchanged. */
+function openRunEngineSetup(engine) {
+  if (engineSetup(engine)) openEngineSetup(engine);
+  else location.hash = `#models/jobs/roles/${engine}`;   // no setup dialog (Cursor, Antigravity): its tile on Models › Jobs
+}
+
 // Engine (harness bridge §10.4): per run, never remembered — every New pipeline starts on Claude.
 function setRunEngine(engine) {
   const prev = state.engine;
   // Nothing falls back: an engine that is off, or that the credential broker keeps from starting, stays picked and the
   // form says why under it (paintEngineUnavailable). Only a name no harness has gives way to Claude.
   state.engine = ENGINE_NAMES.includes(engine) ? engine : 'claude';
-  if (el.engineSelect) el.engineSelect.value = state.engine;
+  listInstalledEngines();
   keepVisible(document.getElementById('engine-row'), state.engine !== 'claude');   // Simple shows a non-Claude engine
   paintEngineHints();
   paintSessionNotes();
@@ -5174,6 +5220,7 @@ async function refreshEngineLocks() {
   const rows = d.engines.filter((e) => e && typeof e.engine === 'string');
   state.engineLockOff = rows.filter((e) => e.kind === 'off').map((e) => e.engine);
   state.engineLockBroker = rows.filter((e) => e.kind === 'broker').map((e) => e.engine);
+  listInstalledEngines();   // New run leaves Off harnesses out
   if (engineUnavailableWhy(state.engine)) setRunEngine(state.engine);
   if (mvState.data) renderModelsViewBody();
   if (mvState.jobs.loaded) repaintJobs();
@@ -5353,6 +5400,7 @@ function runPrFields() {
 }
 async function loadRunDefaults(projectDir) {
   const gen = ++runDefaultsGen;
+  readyEngines(listInstalledEngines);   // which harnesses are installed here: the select lists those (60 s cache)
   void runPrFields().refresh();
   let data = null;
   try { const res = await fetch(projectDir ? `/api/run-defaults?projectDir=${encodeURIComponent(projectDir)}` : '/api/run-defaults'); data = res.ok ? await safeJson(res) : null; } catch {}
@@ -5390,6 +5438,8 @@ if (el.engineSelect) {
   // An <option> holds text only: a beta engine says so in its label.
   for (const o of el.engineSelect.options) if (isBetaEngine(o.value)) o.textContent += ' (Beta)';
   el.engineSelect.addEventListener('change', () => {
+    const v = el.engineSelect.value;
+    if (v.startsWith(ENGINE_SETUP_PREFIX)) { el.engineSelect.value = state.engine; openRunEngineSetup(v.slice(ENGINE_SETUP_PREFIX.length)); return; }
     state.engineTouched = true;
     setRunEngine(el.engineSelect.value);
     notePresetChange();
@@ -16574,7 +16624,9 @@ el.form.addEventListener('submit', async (e) => {
       if (!res.ok && data && (data.code === 'engine-refused' || data.code === 'engine-off')) {
         startSubmitInFlight = false;
         showEngineRefusal(data);
-        return notStarted(data.overridable ? (state.engine !== 'claude' ? 'Tick Allow unguarded to run anyway, or pick Claude.' : 'Tick Allow unguarded to run anyway.') : (data.error || 'The engine cannot run this.'));
+        // Claude is named as the way out only while it could run: not when it is the pick, off, or locked by the broker.
+        const claudeCan = state.engine !== 'claude' && !enginesOffNow().includes('claude') && !engineBrokerLocked('claude');
+        return notStarted(data.overridable ? (claudeCan ? 'Tick Allow unguarded to run anyway, or pick Claude.' : 'Tick Allow unguarded to run anyway, or pick the Permissive guardrails.') : (data.error || 'The engine cannot run this.'));
       }
       // Signed out with nothing else to run on: the sign-in steps, not a paused run.
       if (res.status === 409 && data && data.code === 'claude-signed-out') {
@@ -17156,13 +17208,18 @@ function paintSettings(data) {
   settingsCardPainted('settingsSave');
 }
 
-/** Settings › General › Harness: the default harness and "Use only this one". Each change is ONE POST (the server checks the
+/** Settings › General › Harness: the default harness and "Use only…". Each change is ONE POST (the server checks the
  *  pair together); a refusal's words show under the row and nothing changes. */
 function paintHarnessRow(runEngine) {
   const host = document.getElementById('harness-root');
   if (!host) return;
   const msg = document.getElementById('harnessMsg');
-  renderHarnessRow(host, { defaultEngine: runEngine || mvState.runEngine || state.runDefaults?.engine?.value || 'claude', enginesOff: enginesOffNow(),
+  // "Use only…" greys a harness that is not ready or that the broker locks (the readiness rows, once read: a first paint
+  // before them greys nothing, and the rows' arrival paints the row again).
+  const rows = readyEngineRows(() => paintHarnessRow(runEngine));
+  const notReady = Object.fromEntries((Array.isArray(rows) ? rows : []).filter((r) => r && r.name && !r.ready && !r.broker).map((r) => [r.name, notReadyWord(r)]));
+  const locked = Object.fromEntries(engineLockRows().filter((l) => l.kind === 'broker').map((l) => [l.name, l.reason || 'Locked']));
+  renderHarnessRow(host, { defaultEngine: runEngine || mvState.runEngine || state.runDefaults?.engine?.value || 'claude', enginesOff: enginesOffNow(), notReady, locked,
     onSave: async (body) => {
       if (msg) msg.textContent = '';
       const r = await postEngineSettings(body);
@@ -21130,6 +21187,10 @@ function syncRunEngine(data) {
   const fold = mvState.cat.fold;
   const seed = (off || []).filter((e) => !Object.hasOwn(fold, e));
   if (seed.length) mvState.cat.fold = { ...fold, ...Object.fromEntries(seed.map((e) => [e, true])) };
+  // A default that changed after the first read is a newer choice than an engine picked earlier on New run: drop that
+  // pick, so the next defaults read (loadRunDefaults) puts the form on the new default.
+  if (mvState.runEngineRead && runEngine !== mvState.runEngine) state.engineTouched = false;
+  mvState.runEngineRead = true;
   if (runEngine !== mvState.runEngine || offChanged) {
     mvState.runEngine = runEngine;
     if (offChanged) paintEngineUnavailable();
@@ -21294,6 +21355,8 @@ function openJobPicker(anchor) {
   if (!row) return;
   openModelPicker({ doc: document, win: window, anchor, catalog: data.catalog, engine: vm.engine, value: row.value, clearLabel: row.clearLabel,
     decideLabel: row.decideLabel || '', modelOnly: !!row.modelOnly, allowEffortOnly: !!row.allowEffortOnly,
+    // The Quick jobs role and the helper jobs that follow it run with no shell: a model that needs one is greyed.
+    toolLess: row.role === 'quick',
     onPick: (value) => { mvState.jobs.draft[id] = value; renderJobsTab(); } });
 }
 
@@ -21348,7 +21411,7 @@ async function saveJobs(btn) {
   renderJobsTab();
 }
 
-/** The tab's clicks (one delegate on #jobs-root): the harness tiles, Default for new runs, the role tiles and row
+/** The tab's clicks (one delegate on #jobs-root): the harness tiles, Default harness, the role tiles and row
  *  pickers, a row's Test and clear, Override, Show all, and the save bar. */
 async function onJobsClick(ev) {
   const t = ev.target.closest('button');
@@ -22751,26 +22814,29 @@ function onModelsToolbarClick(t) {
   return false;
 }
 
-/** A harness group's More menu (CAT-4): "Default harness" (ticked on the default, off while not ready, locked or off),
- *  "Turn off harness" / "Turn on harness", and "Use only this harness". */
+/** A harness group's More menu (CAT-4): actions only, each a verb, left-aligned with no tick column (the group head's
+ *  Default chip says which harness is the default):
+ *  - "Make default harness": on a harness that is on and not the default (disabled, with why, while it cannot be);
+ *  - "Turn off harness" (on the default its hint says the new default is asked first) / "Turn on harness";
+ *  - a separator, then "Use only this harness…": it turns every other harness off and this one on, after a confirm
+ *    (the "…"); an Off harness may take it, only a broker lock bars it. */
 function openGroupMenu(anchor, engine) {
   const g = buildCatalogue(catalogueData(), mvState.cat).groups.find((x) => x.engine === engine);
   if (!g) return;
   const isOff = enginesOffNow().includes(engine);
   const offWhy = isOff ? '' : engineOffWhy(engine);
-  const usable = g.isDefault || g.canDefault;
-  openMenu({ doc: document, anchor, align: 'end', label: `More for ${g.name}`, items: [
-    {
-      label: 'Default harness', checked: g.isDefault, disabled: !g.canDefault || isOff,
-      hint: isOff ? 'Off' : g.defaultHint, title: isOff ? `${g.name} is off. Turn it on first.` : undefined,
-      onSelect: () => { void setDefaultRunEngine(engine); },
-    },
-    isOff
-      ? { label: 'Turn on harness', onSelect: () => { void turnEngineOnOff(engine, false); } }
-      : { label: 'Turn off harness', disabled: !!offWhy, hint: offWhy ? 'Keep one on' : '', title: offWhy || undefined,
-          onSelect: () => { void turnEngineOnOff(engine, true, anchor); } },
-    { label: 'Use only this harness', disabled: !usable, hint: usable ? '' : g.defaultHint, onSelect: () => { void useOnlyEngine(engine); } },
-  ] });
+  const items = [];
+  if (!g.isDefault && !isOff) {
+    items.push({ label: 'Make default harness', disabled: !g.canDefault, hint: g.canDefault ? '' : g.defaultHint,
+      onSelect: () => { void setDefaultRunEngine(engine); } });
+  }
+  items.push(isOff
+    ? { label: 'Turn on harness', onSelect: () => { void turnEngineOnOff(engine, false); } }
+    : { label: 'Turn off harness', disabled: !!offWhy, hint: offWhy ? 'Keep one on' : g.isDefault ? 'Pick a new default first' : '',
+        title: offWhy || undefined, onSelect: () => { void turnEngineOnOff(engine, true, anchor); } });
+  items.push({ sep: true });
+  items.push({ label: 'Use only this harness…', disabled: !g.canUseOnly, hint: g.useOnlyHint || '', onSelect: () => { void useOnlyEngine(engine); } });
+  openMenu({ doc: document, anchor, align: 'end', label: `More for ${g.name}`, items });
 }
 
 /** Harness POSTs run one after another, each building its body from the state the last one confirmed: two quick clicks
@@ -22854,7 +22920,7 @@ async function useOnlyEngine(engine) {
   const name = engineLabel(engine);
   const ok = await confirmModal({
     title: `Use only ${name}`,
-    message: `${name} becomes the default harness. These are turned off: ${others.map(engineLabel).join(', ')}. A harness that is off never runs; turn it on again in Models.${note}`,
+    message: `${enginesOffNow().includes(engine) ? `${name} is turned on and becomes` : `${name} becomes`} the default harness. These are turned off: ${others.map(engineLabel).join(', ')}. A harness that is off never runs; turn it on again in Models.${note}`,
     confirmLabel: `Use only ${name}`, cancelLabel: 'Cancel',
   });
   if (!ok) return { cancelled: true };
@@ -22894,7 +22960,8 @@ async function setDefaultRunEngine(engine) {
     if (!res.ok) return setModelsMsg(data.error || `HTTP ${res.status}`, 'err');
     mvState.runEngine = engine;
     // New run re-reads its defaults only on a project change or a broadcast while it shows: re-read them now, so the
-    // form opened next starts on this engine (an engine the person already picked there stays, as loadRunDefaults keeps).
+    // form opened next starts on this engine. The new default is a newer choice than an engine picked there earlier.
+    state.engineTouched = false;
     void loadRunDefaults(state.runTarget === 'workspace' ? '' : (state.projectDir || ''));
     setModelsMsg(`${engineLabel(engine)} is the default for new runs`, 'ok');
     renderModelsViewBody();

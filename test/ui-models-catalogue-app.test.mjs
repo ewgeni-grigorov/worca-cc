@@ -1,6 +1,6 @@
 // test/ui-models-catalogue-app.test.mjs — the Catalogue tab wired into the booted app (models-menu P4, Task 6): the tab
 // count, the side panel (open, close, Escape, deep link, leaving the tab), the toolbar (search, Show all), the group
-// menu (Default harness, Turn off / on, Use only this harness), the hide switch per harness, the sub-group fixes, the panel's actions (Test, Edit,
+// menu (Make default harness, Turn off / on, Use only this harness…), the hide switch per harness, the sub-group fixes, the panel's actions (Test, Edit,
 // Delete, Used by) and the reads (a project's /api/models, a settings-changed frame). Stubs route by METHOD and path.
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,6 +12,7 @@ import { confirmDialog, dialogText } from './helpers/confirm-modal.mjs';
 import { pressEscape } from './helpers/popups.mjs';
 import { data } from './helpers/models-catalogue-fixture.mjs';
 import { readIndexHtml } from '../src/core/read-index-html.mjs';
+import { engineLabel } from '../src/shared/engine-switch.mjs';
 
 // Release each booted window after its test (see test/helpers/jsdom-release.mjs).
 const trackDom = useDomRelease(afterEach);
@@ -212,11 +213,11 @@ test('5: hide Codex built-ins: the setting, the toast, a fresh read; an open Cod
   assert.equal(lastToast(doc).title, "Claude Code's built-in models hidden from every picker. Runs that already use one keep working.");
 });
 
-test('6: Default harness from the group menu', async () => {
+test('6: Make default harness from the group menu', async () => {
   const { window, doc, posts } = await boot({ hash: 'models' });
   clearToasts(doc);
   press(window, group(doc, 'codex').querySelector('.mdl-grp-more'));
-  const item = menuItem(doc, 'Default harness');
+  const item = menuItem(doc, 'Make default harness');
   assert.equal(item.disabled, false);
   press(window, item);
   await settle();
@@ -487,11 +488,11 @@ test('5b: the hide switch keeps the keyboard through its own refresh', async () 
   assert.equal(now.disabled, false);
 });
 
-test('6b: a refused Default harness says why and moves nothing', async () => {
+test('6b: a refused Make default harness says why and moves nothing', async () => {
   const { window, doc } = await boot({ hash: 'models', arms: [['POST', '/api/settings', { status: 400, body: { error: 'That harness is off here' } }]] });
   clearToasts(doc);
   press(window, group(doc, 'codex').querySelector('.mdl-grp-more'));
-  press(window, menuItem(doc, 'Default harness'));
+  press(window, menuItem(doc, 'Make default harness'));
   await settle();
   assert.deepEqual([lastToast(doc).tone, lastToast(doc).title], ['err', 'That harness is off here']);
   assert.deepEqual(defaults(doc, 'claude'), ['Default']);
@@ -709,14 +710,18 @@ const openMore = (window, doc, engine) => press(window, group(doc, engine).query
 const settingsBodies = (posts) => posts.filter((p) => p.url === '/api/settings').map((p) => p.body);
 const OFF_IMPACT = { engines: [], userDefault: false, projects: 2, stepPins: 1, scan: 0, askEngine: false, designs: 0, total: 3 };
 
-test('6c: the group menu holds Default harness (ticked on the default), Turn off harness and Use only this harness', async () => {
+test('6c: the group menu holds actions only: Make default harness (not on the default), Turn off harness, then Use only this harness… after a separator', async () => {
   const { window, doc } = await boot({ hash: 'models' });
   openMore(window, doc, 'codex');
-  assert.deepEqual(menuItems(doc), ['Default harness', 'Turn off harness', 'Use only this harness']);
-  assert.equal(menuItem(doc, 'Default harness').getAttribute('aria-checked'), 'false');
+  assert.deepEqual(menuItems(doc), ['Make default harness', 'Turn off harness', 'Use only this harness…']);
+  assert.ok([...doc.querySelectorAll('.wfv-menu [role^="menuitem"]')].every((b) => b.getAttribute('role') === 'menuitem'), 'no ticked rows: every row is an action');
   assert.equal(menuItem(doc, 'Turn off harness').disabled, false);
+  const kids = [...doc.querySelector('.wfv-menu').children];
+  assert.equal(kids[kids.indexOf(menuItem(doc, 'Use only this harness…')) - 1].getAttribute('role'), 'separator', 'Use only stands apart');
+  // The default: no Make default row (the group head's Default chip says it); Turn off says what it asks first.
   openMore(window, doc, 'claude');
-  assert.equal(menuItem(doc, 'Default harness').getAttribute('aria-checked'), 'true');
+  assert.deepEqual(menuItems(doc), ['Turn off harness', 'Use only this harness…']);
+  assert.equal(menuItem(doc, 'Turn off harness').querySelector('.wfv-menu-hint').textContent, 'Pick a new default first');
 });
 
 test('6d: Turn off harness is one POST of the new list; Turn on harness one POST back', async () => {
@@ -732,8 +737,7 @@ test('6d: Turn off harness is one POST of the new list; Turn on harness one POST
   assert.deepEqual(settingsBodies(posts), [{ enginesOff: ['codex'] }]);
   assert.equal(lastToast(doc).title, 'OpenAI Codex is off');
   openMore(window, doc, 'codex');
-  assert.deepEqual(menuItems(doc), ['Default harness', 'Turn on harness', 'Use only this harness']);
-  assert.equal(menuItem(doc, 'Default harness').disabled, true, 'an off harness cannot be the default');
+  assert.deepEqual(menuItems(doc), ['Turn on harness', 'Use only this harness…'], 'an off harness offers no Make default: turn it on first');
   posts.length = 0;
   press(window, menuItem(doc, 'Turn on harness'));
   await settle(12);
@@ -772,7 +776,7 @@ test('6g: Use only this harness confirms with the saved picks it strands, sends 
   clearToasts(doc);
   openMore(window, doc, 'codex');
   posts.length = 0;
-  press(window, menuItem(doc, 'Use only this harness'));
+  press(window, menuItem(doc, 'Use only this harness…'));
   await settle();
   const text = dialogText(window).message;
   assert.match(text, /Claude Code/);
@@ -796,7 +800,7 @@ test('6h: Use only this harness cancelled sends nothing', async () => {
   const { window, doc, posts } = await boot({ hash: 'models', arms: [['GET', '/api/engines/off-impact', { status: 500, body: {} }]] });
   openMore(window, doc, 'codex');
   posts.length = 0;
-  press(window, menuItem(doc, 'Use only this harness'));
+  press(window, menuItem(doc, 'Use only this harness…'));
   await settle();
   assert.doesNotMatch(dialogText(window).message, /saved pick/, 'a failed count is left out');
   const { cancelDialog } = await import('./helpers/confirm-modal.mjs');
@@ -809,7 +813,7 @@ test('6i: an off group starts folded and says so in its menu, even when it is al
   const { window, doc } = await boot({ hash: 'models', settings: { runEngine: 'claude', enginesOff: ['claude'] } });
   assert.equal(group(doc, 'claude').querySelector('.mdl-grp-toggle').getAttribute('aria-expanded'), 'false');
   openMore(window, doc, 'claude');
-  assert.deepEqual(menuItems(doc), ['Default harness', 'Turn on harness', 'Use only this harness']);
+  assert.deepEqual(menuItems(doc), ['Turn on harness', 'Use only this harness…']);
 });
 
 // ── Review cycle 1 (M10, M11, M12): the page's Off state follows the server, harness POSTs are serial, Undo is guarded ──
@@ -828,13 +832,14 @@ test('6j: a harness that was off at boot is turned on from the menu and the page
   assert.ok(engineOff('codex'), 'boot learned codex is off');
   openMore(window, doc, 'codex');
   assert.equal(menuItem(doc, 'Turn on harness') !== undefined, true);
+  assert.equal(menuItem(doc, 'Use only this harness…').disabled, false, 'an off harness: Use only turns it on and makes it the default in one step');
   posts.length = 0;
   press(window, menuItem(doc, 'Turn on harness'));
   await settle(12);
   assert.deepEqual(settingsBodies(posts), [{ enginesOff: [] }]);
   assert.equal(engineOff('codex'), null, 'the Off row is re-read after the POST');
   openMore(window, doc, 'codex');
-  assert.deepEqual(menuItems(doc), ['Default harness', 'Turn off harness', 'Use only this harness'], 'the menu no longer says Turn on');
+  assert.deepEqual(menuItems(doc), ['Make default harness', 'Turn off harness', 'Use only this harness…'], 'the menu no longer says Turn on');
 });
 
 test('6k: a readiness read (Models visit) keeps the Off rows the locks read gave (M10)', async () => {
@@ -899,7 +904,7 @@ test('6m: Undo of Use only does not overwrite a harness change made while its to
   ] });
   clearToasts(doc);
   openMore(window, doc, 'codex');
-  press(window, menuItem(doc, 'Use only this harness'));
+  press(window, menuItem(doc, 'Use only this harness…'));
   await settle();
   await confirmDialog(window);
   await settle(12);
@@ -915,15 +920,14 @@ test('6m: Undo of Use only does not overwrite a harness change made while its to
   assert.ok(!saved.enginesOff.includes('qwen'), 'qwen stays on');
 });
 
-test('6n: Settings › General "Use only this one" confirms first, posts once, and offers Undo (M12)', async () => {
+test('6n: Settings › General "Use only…" › a harness confirms first, posts once, and offers Undo (M12)', async () => {
   const { window, doc, posts } = await boot({ hash: 'settings', settings: { runEngine: 'claude' }, arms: [['GET', '/api/engines/off-impact', ok(OFF_IMPACT)]] });
   await settle(6);
   const btn = doc.querySelector('#harness-root button.harness-only');
   assert.ok(btn, 'the Settings harness row is drawn');
-  const select = doc.querySelector('#harness-root select.harness-default');
-  select.value = 'codex';
   posts.length = 0;
   press(window, btn);
+  press(window, menuItem(doc, engineLabel('codex')));
   await settle();
   assert.deepEqual(settingsBodies(posts), [], 'nothing is sent before the confirm');
   assert.match(dialogText(window).message, /turned off: /);

@@ -120,15 +120,24 @@ Agents run on Claude Code by default. The other engines are all in **beta**: Ope
 - **No automatic fallback.** A pick that is Off, locked by the broker, unable to do the job or not ready is refused,
   or the job is skipped, with the reason. Worca never swaps in another harness: with only OpenCode on, no `claude`
   starts. A default that is Off in a project is refused, not moved.
-- **Use only this harness** (the ⋯ menu on a harness tile on Models › Jobs, and **Use only this one** in Settings ›
-  General › Harness) makes that harness the default and turns every other harness Off in one click, after a
-  confirmation that names what goes Off. Each of the others can be turned back **On** from its own tile.
-- Pick the run's **default harness** with **Default harness** on New run (Advanced) or
-  `--engine claude|codex|copilot|cursor|gemini|goose|opencode|qwen`, or set a default with
-  **Default for new runs** (a harness group's ⋯ menu on Models › Catalogue, or beside the
-  harness tiles on Models › Jobs) or in a project's settings. An Off harness is refused as a run's harness (HTTP 409,
-  `engine-off`). A step whose model pick names a harness runs there
-  instead ([Per-step harness](#per-step-harness)).
+- **Use only this harness** (a harness group's ⋯ menu on Models › Catalogue, the ⋯ menu beside the harness tiles on
+  Models › Jobs, and **Use only…** in Settings › General › Harness, which lists the harnesses) makes that harness the
+  default and turns every other harness Off in one click, after a confirmation that names what goes Off. On an Off
+  harness it turns that one on in the same step. It is not offered for a harness that is not ready or that the
+  credential broker locks: with every other harness off, nothing could run. Each of the others can be turned back **On**
+  from its own tile.
+- **Turning off the default** asks for the new default first, on Models › Catalogue and Models › Jobs alike; the last
+  harness that is on and unlocked cannot be turned off.
+- **One run's harness:** **Default harness** on New run (Advanced), or
+  `--engine claude|codex|copilot|cursor|gemini|goose|opencode|qwen`. It covers that run only.
+- **The default for everything:** **Default harness** in a harness group's ⋯ menu on Models › Catalogue, beside the
+  harness tiles on Models › Jobs, in Settings › General › Harness, or in a project's settings (`runEngine`).
+- New run lists the harnesses by the same rules as Chat's model picker: an Off harness is left out, and one whose
+  program is not installed here is listed under *Not installed* as *<harness>: set up…*, which opens its setup dialog
+  (Cursor and Antigravity: their tile on Models › Jobs) and leaves the run's harness as it was. A harness the run is
+  already on always shows, an Off one greyed out (*Off: turn on in Models*). Naming an Off harness as a run's harness
+  any other way is refused (HTTP 409, `engine-off`).
+- A step whose model pick names a harness runs there instead ([Per-step harness](#per-step-harness)).
 - Each needs its own CLI installed and signed in; each section below says how.
 - The beta engines hold guardrail rules only in part, so a run under Normal or Strict needs
   **Allow unguarded** (`--allow-unguarded-engine`), or Permissive (`--guardrails permissive`); the partial
@@ -153,9 +162,12 @@ A model pick can name the harness it runs on: `engine` beside `model` (`claude`,
   and role picks (`PATCH /api/config`), the Default workflow's per-role steps (`POST /api/config`) and a run overlay
   (`overlay.nodes.<id>.engine`, `….roles.<key>.engine`). Presets, a run's saved setup and **Rerun** keep it.
 - **Where to pick.** The Workflows view, the Chat run card, New run › Advanced › Agents and Requirements › **Set up
-  this run** open the same harness › provider › model picker. It lists the harnesses that are ready (installed and
-  signed in, and not turned off by the [credential broker](credential-broker.md)), plus the run's default harness and
-  the harness of the step's current pick, ready or not. Until the readiness is read, it lists every harness.
+  this run** open the same harness › provider › model picker. It lists harnesses by the same rules as Chat
+  and New run's Default harness: one switched Off, one whose program is not installed here, and one the
+  [credential broker](credential-broker.md) turns off are left out; one installed but not signed in stays. The run's
+  default harness and the harness of the step's current pick are always listed, an Off one marked *Off*. Until the
+  readiness is read, it lists every harness. The workflow editor's picker follows the same install rule; it knows
+  nothing of Off, since a saved workflow is not a run.
 - **It travels with its model.** A layer that names another model leaves the lower layer's `engine` behind. A `PATCH`
   without `engine` keeps it while the model stays the same and clears it when the model changes or is cleared; `null`
   or `''` clears it.
@@ -220,12 +232,19 @@ counted once.
   all**, opening a `#models/model/<id>` address, or a reload. While anything
   narrows the list, every group with a match is
   open; with no match, *No model matches* offers **Show all**.
-- **The default harness.** A group's ⋯ menu has **Default for new runs**
-  (`runEngine`): ticked on the current default, off for a harness that is not
-  ready, that is Off, or that the credential broker turns off. Models › Jobs has the same button
-  beside its harness tiles ([The Jobs tab](#the-jobs-tab)); there it is off only for
-  the current default and a harness the broker turns off, so a harness that is not
-  ready yet can be made the default from Jobs.
+- **The default harness and Off.** A group's ⋯ menu holds actions only; the group head's *Default* chip says which
+  harness is the default (`runEngine`):
+  - **Make default harness**, on a harness that is on and not the default. It is off, with the reason, for a harness that is
+    not ready or that the credential broker turns off.
+  - **Turn off harness** (on the default its hint reads *Pick a new default first*: the new default is asked for before
+    anything is sent) or **Turn on harness**.
+  - After a separator, **Use only this harness…**, which asks, then makes the harness the default and turns every other
+    harness off. On an Off harness it turns that one on in the same step. It is off for a harness that is not ready or
+    that the credential broker turns off: with every other harness off, nothing could run.
+
+  Models › Jobs has a **Default harness** button beside its harness tiles ([The Jobs tab](#the-jobs-tab)); there it is
+  off only for the current default and a harness the broker turns off, so a harness that is not ready yet can be made
+  the default from Jobs.
 
 **The side panel** opens at the right of the list:
 
@@ -360,13 +379,14 @@ and **3 Plugin** (*Plugin name*, *Version*, *Description*, *Destination folder*)
 **Models › Jobs** says which model does which job, one harness at a time.
 
 - **Harness:** a tile per harness, Claude Code's marked *Best performance* and the
-  others *Beta*, each *Ready*, *Ready · Default for new runs*, *Off*, or why it is not
+  others *Beta*, each *Ready*, *Ready · Default harness*, *Off*, or why it is not
   ready in short (*Not installed*, *Not signed in*, …). A tile has **Default
-  harness**, **Turn off** / **Turn on** and a ⋯ menu with **Use only this harness**.
+  harness**, **Turn off** / **Turn on** and a ⋯ menu with **Use only this harness** (as on Catalogue: it turns an Off
+  harness on, and is off for one that is not ready or that the broker locks).
   An Off tile is dimmed but still opens, so you can turn it back on; only a harness
   the credential broker locks cannot be picked. Pick
   one to see its jobs. Under the tiles, a line says why that harness cannot start
-  runs, beside **Default for new runs**.
+  runs, beside those buttons.
 - **Roles:** three tiles, **Deep thinking** (plans and reviews), **Everyday
   tasks** (code and Chat answers) and **Quick jobs** (short helper calls). Each
   shows its model and effort, or *Each job's own default* while unset, and is the
@@ -396,7 +416,7 @@ and **3 Plugin** (*Plugin name*, *Version*, *Description*, *Destination folder*)
 |---|---|
 | Roles | Simple |
 | Steps, Helper jobs and Design | Advanced |
-| The harness tiles, the line with **Default for new runs**, and **Show all** | Expert |
+| The harness tiles, the line with **Default harness**, **Turn off** / **Turn on** and **Use only this harness**, and **Show all** | Expert |
 
 Below Expert, Jobs shows the default harness. Where a slot looks for its model is
 unchanged ([Model roles](#model-roles)).
@@ -1121,7 +1141,7 @@ worca can run pipelines and chats on OpenAI's Codex CLI.
 
 1. Install the `codex` CLI (`npm install -g @openai/codex`, or use the one bundled with the ChatGPT desktop app) and make sure worca finds it: on `PATH`, or `WORCA_CODEX_BIN=/path/to/codex` in worca's environment. On Windows an npm install needs no `WORCA_*_BIN`: worca runs the package's native `.exe` when it finds one next to npm's `.cmd` shim, else `node <entry script>` from the shim (never a shell), and the variable may point at a `.exe` or a `.cmd`.
 2. Sign in once in a terminal: `codex login`. `codex login status` must say you are logged in.
-3. Pick Codex per run on New run, or as a default with **Default for new runs** (Models › Catalogue or Models › Jobs). For Chat, Settings › Chat › Engine & models.
+3. Pick Codex per run on New run, or as the default with **Default harness** (Models › Catalogue or Models › Jobs). For Chat, Settings › Chat › Engine & models.
 
 On a Codex run the helper jobs (titles, the run overview, the PR description, the Auto workflow classifier, and Away mode's night decider) run on Codex too, read-only with codex's shell switched off, because they read text worca did not write. These jobs need a codex that knows `--disable shell_tool` and `--disable unified_exec` (`codex-cli 0.146` does).
 
@@ -1211,7 +1231,7 @@ native `.exe` when it finds one next to npm's `.cmd` shim, else `node <entry scr
 and the variable may point at a `.exe` or a `.cmd`.
 
 **Use it.** Pick Copilot per run under **Default harness** on New run (Advanced), or run
-`worca --engine copilot …`. To make it the default, use **Default for new runs** (Models › Catalogue or Models › Jobs)
+`worca --engine copilot …`. To make it the default, use **Default harness** (Models › Catalogue or Models › Jobs)
 or a project's Settings. For Chat, use Settings › Chat › Engine & models.
 
 **Models.** The models `copilot --model` takes are built-in catalog entries on the Copilot sign-in, listed in the GitHub Copilot group of Models › Catalogue under *Built in · Copilot sign-in*. Their catalog id is `copilot/<Copilot's id>`, such as `copilot/gpt-5.5` or `copilot/claude-sonnet-5.5`. Copilot's own ids clash with Codex's built-ins (`gpt-5.5`) and look like Claude's, and the catalog keeps one entry per id. Copilot is handed its own id. To add a model Copilot gained after this list, use **Add model** › *A sign-in* › **GitHub Copilot**.
@@ -1280,7 +1300,7 @@ worca can run pipelines on Cursor's headless CLI agent. Chat does not run on Cur
 
 1. Install the Cursor CLI (`cursor-agent`) and make sure worca finds it: on `PATH`, or `WORCA_CURSOR_BIN=/path/to/cursor-agent` in worca's environment. On Windows a `.cmd`/`.bat` launcher on `PATH` is resolved too (never through a shell), and the variable may point at a `.exe` or a `.cmd`. The `cursor` command that opens the editor is not the agent.
 2. Sign in once in a terminal: `cursor-agent login`. `cursor-agent status` must say you are logged in. Or set `CURSOR_API_KEY` in worca's own environment; worca passes it to Cursor and stores nothing.
-3. Pick Cursor per run on New run, or as a default with **Default for new runs** (Models › Catalogue or Models › Jobs). Each harness tile on Models › Jobs shows whether that engine is ready.
+3. Pick Cursor per run on New run, or as the default with **Default harness** (Models › Catalogue or Models › Jobs). Each harness tile on Models › Jobs shows whether that engine is ready.
 
 **Models.** worca ships no Cursor models. With no model set, Cursor runs your account's default. To pick one, use **Add model** › *A sign-in* › **Cursor** with the id Cursor expects (for example `sonnet-4.5`). Cursor models take no env, no endpoint and no effort. A model id that looks like a Claude id (`sonnet-4.5`) only reaches Cursor when it is in the catalog on the Cursor harness; otherwise worca treats it as Claude's and the run uses Cursor's default (the run log says so). An id that is already a built-in (a Claude model or a Codex model such as `gpt-5.6-sol`) cannot be added as a Cursor model.
 
@@ -1316,7 +1336,7 @@ Verified on `agy 1.5.30`.
 
 1. Install the Antigravity CLI (`agy`) and make sure worca finds it: on `PATH`, or `WORCA_AGY_BIN` in worca's environment. `WORCA_GEMINI_BIN` still counts when `WORCA_AGY_BIN` is unset, but one that names the old Gemini CLI (`gemini`) is refused: worca never runs Gemini CLI on this engine. Versions older than `1.5.30` log a warning rather than refusing.
 2. Sign in once in a terminal: `agy login`. `agy login --status` reports your sign-in status, and worca runs it during preflight and readiness checks. At run start, if explicit Antigravity models are chosen, worca also compares them with `agy models` and warns in the run log about any it does not list. It warns rather than refusing because agy also accepts a listed id without its effort suffix (`gemini-4-hydrogen` with an effort) and custom models from its own settings, which the list does not show; an id agy does not know, agy refuses itself when the step starts. Nothing is checked if `agy models` cannot be read.
-3. Pick Antigravity (AGY) per run on New run (`--engine gemini`), or as a default with **Default for new runs** (Models › Catalogue or Models › Jobs).
+3. Pick Antigravity (AGY) per run on New run (`--engine gemini`), or as the default with **Default harness** (Models › Catalogue or Models › Jobs).
 
 **Models.** worca ships no built-in Antigravity models. Use **Add model** › *A sign-in* › **Antigravity (AGY)** to import models directly from `agy models`, or add a slug manually. These models take no env and no endpoint. Models that accept `--effort` offer `none`, `low`, `medium`, `high`, `xhigh` and `max`; fixed-effort slugs (such as `*-low`, `*-high`, `gemini-pro-orchestrator*`) omit `--effort` automatically.
 
@@ -1341,7 +1361,7 @@ Verified on Qwen Code 0.25.0. The captured streams and facts the adapter relies 
 
 1. Install the CLI (`npm i -g @qwen-code/qwen-code`) and make sure worca finds it: on `PATH`, or `WORCA_QWEN_BIN` in worca's environment. On Windows an npm install needs no `WORCA_*_BIN`: worca runs the package's native `.exe` when it finds one next to npm's `.cmd` shim, else `node <entry script>` from the shim (never a shell), and the variable may point at a `.exe` or a `.cmd`.
 2. Sign in: run `qwen` once in a terminal and choose how it signs in, or set a whole provider in worca's environment or `~/.qwen/.env` (for example `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `OPENAI_MODEL`). A key alone is not enough: Qwen Code then stops with "No auth type is selected". Qwen Code has no status command, so the harness tile's *Ready* on Models › Jobs only checks that the binary runs and that a sign-in is configured. worca never reads the credentials.
-3. Pick the engine per run on New run, or as a default with **Default for new runs** (Models › Catalogue or Models › Jobs). For Chat, Settings › Chat › Engine & models.
+3. Pick the engine per run on New run, or as the default with **Default harness** (Models › Catalogue or Models › Jobs). For Chat, Settings › Chat › Engine & models.
 
 **Models.** worca ships none. With no model set, the CLI runs its own default. To pick one, use **Add model** › *A sign-in* › **Qwen Code** with the id the CLI expects (for example `qwen3-coder-plus`). These models take no env and no endpoint; which provider a Qwen Code model reaches is Qwen Code's own setting. Their effort is `model.reasoningEffort` on Qwen Code (low to max), written into worca's system settings; a model without reasoning ignores it.
 
@@ -1382,7 +1402,7 @@ worca can run pipelines on [Goose](https://github.com/aaif-goose/goose)'s headle
 
 1. Install the Goose CLI (`brew install block-goose-cli`) and make sure worca finds it: on `PATH`, or `WORCA_GOOSE_BIN=/path/to/goose` in worca's environment. On Windows a `.cmd`/`.bat` launcher on `PATH` is resolved too (never through a shell), and the variable may point at a `.exe` or a `.cmd`.
 2. Set up a provider once: `goose configure`, or put the provider's key (for example `GOOGLE_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`) in worca's own environment. worca stores no Goose key. With guardrails that scrub the environment, add the key's name to the project's allowlist; `GOOSE_` variables always pass.
-3. Pick Goose per run on New run, or as a default with **Default for new runs** (Models › Catalogue or Models › Jobs). Its harness tile only checks that `goose --version` runs: a missing provider key shows up when the first step fails.
+3. Pick Goose per run on New run, or as the default with **Default harness** (Models › Catalogue or Models › Jobs). Its harness tile only checks that `goose --version` runs: a missing provider key shows up when the first step fails.
 
 **Models.** worca ships no Goose models. With no model set, Goose runs the provider and model of its own config. To pick one, use **Add model** › *A sign-in* › **Goose** with the id `provider/model` (for example `google/gemini-2.5-flash`, `openai/gpt-4o`, `ollama/qwen2.5-coder`, `openrouter/anthropic/claude-sonnet-4`). worca splits it at the first `/` into goose's `--provider` and `--model`. Goose models take no env and no endpoint. Their efforts (low, medium, high, max) set `GOOSE_THINKING_EFFORT`; what each one does is up to the provider, and some ignore it.
 
@@ -1413,9 +1433,9 @@ worca can run pipelines on [OpenCode](https://opencode.ai) (`opencode run`), bot
 
 1. Install OpenCode (`npm install -g @opencode/cli` for 2.x, or `brew install opencode`) and make sure worca finds it: on `PATH`, or `WORCA_OPENCODE_BIN=/path/to/opencode` in worca's environment. On Windows an npm install needs no `WORCA_*_BIN`: worca runs the package's native `.exe` when it finds one next to npm's `.cmd` shim, else `node <entry script>` from the shim (never a shell), and the variable may point at a `.exe` or a `.cmd`. worca supports OpenCode 1.x (npm `opencode-ai`) and 2.x (npm `@opencode/cli`, and Homebrew's `opencode` formula).
 2. Connect a provider once in a terminal: `opencode auth login`, or set the provider's key (for example `ANTHROPIC_API_KEY`) in worca's own environment. `opencode providers list` (1.x) or `opencode auth list` (2.x) shows what OpenCode sees. Without either, only OpenCode Zen's free models run, and they send the code to opencode.ai: OpenCode still reads *Ready* (with that warning), so you can add a Zen model (`opencode/…`), but a run is refused unless every step names its model or you opt in (below). worca checks the credentials in the environment the agent gets: under a set that scrubs the environment, a key only worca has does not count. For Google models, set `GOOGLE_GENERATIVE_AI_API_KEY`: OpenCode 1.18 lists a `GEMINI_API_KEY` under `providers list` but does not use it, so a run stops with "Google Generative AI API key is missing".
-3. Pick OpenCode per run on New run, or as a default with **Default for new runs** (Models › Catalogue or Models › Jobs).
+3. Pick OpenCode per run on New run, or as the default with **Default harness** (Models › Catalogue or Models › Jobs).
 
-**Models.** worca ships no OpenCode models. With no model set, OpenCode runs its own default (your `opencode.json` `model`, else its first provider's), which can be a free OpenCode Zen model that sends the code to opencode.ai. So worca refuses a run in which any step names no model, and never starts OpenCode without one. A run with no model at all takes your OpenCode chat model (else the OpenCode everyday role), or the catalogue's OpenCode model when it holds exactly one; with several and no role set, worca does not choose between them, and the run log lists them. To run on OpenCode's own default anyway, set `WORCA_OPENCODE_ALLOW_DEFAULT_MODEL=1` in worca's environment. To pick one, use **Add model** › *A sign-in* › **OpenCode** with the id `opencode models` lists, `provider/model` (for example `anthropic/claude-sonnet-4-5`). An OpenCode model takes no env and no endpoint: OpenCode's own providers connect it. Its efforts are OpenCode's reasoning variants (`minimal`, `low`, `medium`, `high`, `max`), passed as `--variant` on 1.x and as part of the model reference (`provider/model#variant`) on 2.x; a variant the model does not have is ignored by OpenCode without a word.
+**Models.** worca ships no OpenCode models. With no model set, OpenCode runs its own default (your `opencode.json` `model`, else its first provider's), which can be a free OpenCode Zen model that sends the code to opencode.ai. So worca refuses a run in which any step names no model, and never starts OpenCode without one. A run with no model at all takes your OpenCode chat model (else the OpenCode everyday role), or the catalogue's OpenCode model when it holds exactly one that is not Zen; with several and no role set, worca does not choose between them, and the run log lists them. A Zen model (`opencode/…`) counts only when you picked it yourself, for OpenCode's Chat model or a role on Models › Jobs: the run then uses it and its log warns that the code goes to opencode.ai. Worca never fills one in on its own. To run on OpenCode's own default anyway, set `WORCA_OPENCODE_ALLOW_DEFAULT_MODEL=1` in worca's environment. To pick one, use **Add model** › *A sign-in* › **OpenCode** with the id `opencode models` lists, `provider/model` (for example `anthropic/claude-sonnet-4-5`). An OpenCode model takes no env and no endpoint: OpenCode's own providers connect it. Its efforts are OpenCode's reasoning variants (`minimal`, `low`, `medium`, `high`, `max`), passed as `--variant` on 1.x and as part of the model reference (`provider/model#variant`) on 2.x; a variant the model does not have is ignored by OpenCode without a word.
 
 **Cost.** OpenCode prices every step from its own price table, and worca books that cost, sub-agents included (worca reads each sub-agent session's cost with `opencode export`, or `opencode session export` on 2.x). A provider OpenCode has no prices for (a custom one in your `opencode.json`) reports $0: add a price to the model on the Models page, and worca uses it.
 
@@ -1434,7 +1454,7 @@ worca can run pipelines on [OpenCode](https://opencode.ai) (`opencode run`), bot
 
 **Chat on OpenCode** needs OpenCode 1.19.4 or newer (1.x) or 2.3.2 or newer (2.x). A chat runs as an agent of its own, named anew for every spawn, whose permission denies every tool and allows worca's MCP server (attached under a name new per spawn too), with OpenCode's `general` and `explore` sub-agents off, no project config, and, on 1.x, `--pure` (no plugins of yours). A tool denied that way is not offered to the model at all, and your own `~/.config/opencode` permissions, custom tools, agents and MCP servers cannot widen it (your MCP servers still start; their tools are not offered). On 2.x there is no plugin switch, so a user plugin that leaves an extra tool offered fails worca's chat self-test and Chat reports OpenCode as not ready with the reason; watchers, agents and commands of yours still load but cannot widen the lockdown. Before the first chat on an opencode binary, worca runs the same [self-test](#qwen-code) as on Qwen Code, with a test provider in the inline config; OpenCode fetches that provider's package (`@ai-sdk/openai-compatible`) from npm the first time.
 
-- OpenCode Zen's free models (`opencode/…`) refuse a request without the shell, so Chat cannot run them: its model picker shows them greyed out with that reason. Pick a model of another provider. A chat uses the providers you signed in to with `opencode auth login`, or a key in worca's environment under that provider's own names (a chat keeps only its model's provider's variables).
+- OpenCode Zen's free models (`opencode/…`) refuse a request without the shell, so Chat cannot run them: its model picker shows them greyed out with that reason. The same holds for the jobs that run with no shell: on Models › Jobs, the **Quick jobs** role and the helper jobs that follow it (titles, the Auto workflow classifier, …) show Zen models greyed out, *Needs a shell*. Steps run with the shell, so the Everyday and Deep thinking roles still offer them. Pick a model of another provider. A chat uses the providers you signed in to with `opencode auth login`, or a key in worca's environment under that provider's own names (a chat keeps only its model's provider's variables).
 - worca prices an OpenCode chat with the model's price on the Models page, or the list price of an `anthropic/…` or `openai/…` model; a per-turn cost cap refuses a model with neither.
 - Your instructions files (`~/.config/opencode/AGENTS.md`, `instructions`) still reach the model as text.
 - Everything else is as on Qwen Code: worca's file tools only, a chat that calls a shell or another tool stops with an error, images and PDFs (to a model that takes them), your sets' MCP servers, a generated title and suggestions, "OpenCode isn't ready" with the reason.

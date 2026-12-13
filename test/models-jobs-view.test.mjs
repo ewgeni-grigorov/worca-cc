@@ -170,13 +170,28 @@ test('1d. the harness line: Default harness, Turn off / Turn on, and "Use only t
   btn(root, '.mdl-default-btn').click();
   assert.equal(calls.length, 1, 'a disabled default button does nothing');
 
-  // The default harness cannot be turned off (the server refuses it); another harness is made the default first.
+  // The default harness can be turned off, as on Catalogue: the click asks for the new default first (turnEngineOnOff).
   ({ root } = line('claude'));
-  assert.deepEqual([btn(root, '.mdl-off-btn').textContent, btn(root, '.mdl-off-btn').disabled, btn(root, '.mdl-off-btn').title], ['Turn off', true, 'The default harness cannot be turned off. Make another harness the default first.']);
+  assert.deepEqual([btn(root, '.mdl-off-btn').textContent, btn(root, '.mdl-off-btn').disabled, btn(root, '.mdl-off-btn').title], ['Turn off', false, 'Pick a new default first']);
+  // ...unless every other harness is off or locked: then nothing could run.
+  const lonely = [...off(...ENGINE_NAMES.filter((e) => e !== 'claude' && e !== 'gemini')), { name: 'gemini', reason: 'the broker is on', kind: 'broker' }];
+  ({ root } = draw(build(SETTINGS, 'claude', { extra: { locks: lonely } }), { ...opts, locks: lonely }));
+  assert.deepEqual([btn(root, '.mdl-off-btn').disabled, btn(root, '.mdl-off-btn').title], [true, 'Every harness would be off or locked, so nothing could run. Leave at least one on.']);
   // A broker-locked harness: nothing can be done with it here.
   ({ root } = line('gemini'));
   assert.deepEqual(['.mdl-default-btn', '.mdl-off-btn', 'button.mdl-harness-more'].map((sel) => btn(root, sel).disabled), [true, true, true]);
   assert.equal(btn(root, '.mdl-off-btn').title, 'the broker is on');
+});
+
+test('1d2. "Use only this harness": an Off harness may take it (it is turned on); one that is not ready may not, and says why', () => {
+  const engines = ALL_READY.map((r) => (r.name === 'goose' ? { ...r, ready: false, cause: 'missing', reason: 'cannot run goose (ENOENT)' } : r));
+  const locks = off('codex', 'goose');
+  const vm = (engine) => build(SETTINGS, engine, { extra: { locks, engines } });
+  assert.deepEqual([vm('codex').canUseOnly, vm('codex').useOnlyTitle], [true, ''], 'off but installed: Use only turns it on');
+  assert.deepEqual([vm('goose').canUseOnly, vm('goose').useOnlyTitle], [false, 'Not installed'], 'not installed: nothing could run');
+  assert.equal(vm('claude').canUseOnly, true, 'the default');
+  const more = draw(vm('goose'), { locks, engines }).root.querySelector('.mdl-jobs-line button.mdl-harness-more');
+  assert.deepEqual([more.disabled, more.title], [true, 'Not installed']);
 });
 
 test('1e. the Off tile of the view stays clickable, a broker one does not, and a broker-locked pick presses nothing', () => {
@@ -491,7 +506,36 @@ test('6. engine-locks: a broker lock disables a picker option, an off one only s
   setEngineLocks([]);
 });
 
-test('6b. step model picker: an Off harness is listed, marked Off and pickable; a broker-locked one is disabled', async () => {
+test("6a. engine-locks: New run's harness select disables an Off harness too; a settings select keeps it pickable", async () => {
+  const { setEngineLocks, applyEngineLocks } = await import('../ui/public/engine-locks.mjs');
+  const doc = docOf();
+  const make = (attrs) => {
+    const s = doc.createElement('select');
+    for (const [k, v] of Object.entries(attrs)) s.setAttribute(k, v);
+    for (const e of ['claude', 'codex', 'opencode']) s.append(new doc.defaultView.Option(engineLabel(e), e));
+    return s;
+  };
+  const newRun = make({ id: 'engineSelect' });
+  const field = doc.createElement('div');
+  field.className = 'inherit-field';
+  field.dataset.setting = 'run.engine';
+  const settings = make({});
+  field.append(settings);
+  doc.body.append(newRun, field);
+  const opt = (s, v) => [...s.options].find((o) => o.value === v);
+  setEngineLocks([{ engine: 'claude', reason: 'Off: turn on in Models', kind: 'off' }]);
+  applyEngineLocks(doc);
+  assert.deepEqual([opt(newRun, 'claude').disabled, opt(newRun, 'claude').textContent], [true, 'Claude Code · Off: turn on in Models'],
+    'New run: an Off harness cannot be picked for a run');
+  assert.equal(opt(settings, 'claude').disabled, false, 'a settings select keeps it pickable');
+  // Turned back on: the New run option is enabled again.
+  setEngineLocks([]);
+  applyEngineLocks(doc);
+  assert.deepEqual([opt(newRun, 'claude').disabled, opt(newRun, 'claude').textContent], [false, 'Claude Code']);
+  newRun.remove(); field.remove();
+});
+
+test('6b. step model picker (New run › Agents): an Off harness is left out by Chat\'s rules, unless a pick or the run is on it; a broker-locked one is disabled', async () => {
   const { harnessTree, openModelColumns } = await import('../ui/public/models/model-columns.mjs');
   const cat = [{ id: 'claude-opus-5-5', label: 'Opus 5.5', engine: 'claude', connection: { kind: 'signin', engine: 'claude' }, harnesses: ['claude'] },
     { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', engine: 'codex', connection: { kind: 'signin', engine: 'codex' }, harnesses: ['codex'] },
@@ -499,16 +543,20 @@ test('6b. step model picker: an Off harness is listed, marked Off and pickable; 
   const locks = [{ name: 'codex', reason: 'Off: turn on in Models', kind: 'off' }, { name: 'gemini', reason: 'the broker is on', kind: 'broker' }];
   const tree = harnessTree(cat, { engines: ALL_READY, locks });
   const of = (e) => tree.find((h) => h.engine === e);
-  assert.deepEqual([of('codex').locked, of('codex').off], ['', 'Off: turn on in Models'], 'Off is not a lock');
-  assert.deepEqual(of('codex').providers[0].models.map((m) => [m.blocked, m.title]), [[false, '']], 'its models can be picked');
+  assert.equal(of('codex'), undefined, 'Off: not offered');
   assert.deepEqual([of('gemini').locked, of('gemini').off], ['the broker is on', '']);
   assert.deepEqual([of('claude').locked, of('claude').off], ['', '']);
   assert.equal(of('gemini').providers[0].models[0].blocked, true);
+  // A step already picked on the Off harness keeps it listed, marked Off, so the person sees why it will not run.
+  const kept = harnessTree(cat, { engines: ALL_READY, locks, current: { model: 'gpt-6.1-sol', engine: 'codex' } });
+  assert.deepEqual([kept.find((h) => h.engine === 'codex').off], ['Off: turn on in Models']);
+  // So does the run's own harness when it is Off.
+  assert.ok(harnessTree(cat, { engines: ALL_READY, locks, defaultEngine: 'codex' }).some((h) => h.engine === 'codex'));
   const doc = docOf();
   doc.body.innerHTML = '<button id="t" type="button">Model</button>';
   openModelColumns({ doc, win: doc.defaultView, anchor: doc.getElementById('t'), catalog: cat, value: null, engines: () => ALL_READY, locks, onPick() {} });
   const row = (e) => doc.querySelector(`.mdl-col[data-col="harness"] [data-key="${e}"]`);
-  assert.deepEqual([row('codex').disabled, row('codex').querySelector('.mdl-st.off').textContent, row('codex').title], [false, 'Off', 'Off: turn on in Models']);
+  assert.equal(row('codex'), null);
   assert.deepEqual([row('gemini').disabled, row('gemini').title, row('gemini').querySelector('.mdl-st')], [true, 'the broker is on', null]);
   assert.equal(row('claude').querySelector('.mdl-st'), null);
 });
