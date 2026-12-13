@@ -17,7 +17,7 @@ Read it: [Engines](../models.md#engines)
 
 Pull requests (add each number when it opens):
 
-- Default, On and Off harnesses, one resolver, no fallback
+- Default, On and Off harnesses, one resolver, no fallback (#1954)
 
 ## New chats follow your default harness
 
@@ -31,7 +31,7 @@ Read it: [Chat](../models.md#chat)
 
 Pull requests (add each number when it opens):
 
-- New chats follow the default harness
+- New chats follow the default harness (#1954)
 
 ## Schedule a memory defragment
 
