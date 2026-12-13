@@ -23,7 +23,7 @@ useTempHome(after);
 const scratch = tmpDir('worca-helper-callers-');
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
-const LOCKED = ['gemini', 'goose', 'opencode', 'qwen'];
+const LOCKED = ['goose', 'opencode', 'qwen'];
 // OpenCode's adapter refuses a call with no model, so its pick names one; the others run with "let the tool decide".
 const pickOf = (engine) => async () => ({ model: engine === 'claude' ? 'claude-haiku-5-5' : engine === 'opencode' ? 'opencode/big-pickle' : null, effort: undefined, refusal: null });
 const noModel = async () => ({ model: null, effort: undefined, refusal: null, source: 'tool-decides' });
@@ -189,9 +189,9 @@ test('PR triage: Claude keeps its project setting sources; an off or Cursor harn
   await assert.rejects(triagePrComment({ body: 'x', engine: 'cursor', cwd: scratch, runClaudeImpl: r.run, pickModel: pickOf('cursor') }),
     (err) => err instanceof HelperRefused && err.refusal.engine === 'cursor');
   const { key } = await runOn('claude');
-  writeProjectSettings({ projectKey: key }, { 'engines.off': ['gemini'] });
+  writeProjectSettings({ projectKey: key }, { 'engines.off': ['qwen'] });
   try {
-    await assert.rejects(triagePrComment({ body: 'x', engine: 'gemini', projectKey: key, cwd: scratch, runClaudeImpl: r.run, pickModel: pickOf('gemini') }),
+    await assert.rejects(triagePrComment({ body: 'x', engine: 'qwen', projectKey: key, cwd: scratch, runClaudeImpl: r.run, pickModel: pickOf('qwen') }),
       (err) => err instanceof HelperRefused && err.refusal.code === 'engine-off');
   } finally { writeProjectSettings({ projectKey: key }, { 'engines.off': [] }); }
   assert.equal(r.calls.length, 0);
@@ -217,7 +217,7 @@ test('OpenCode with no model for the job (no role, no Chat pick) is refused befo
   assert.equal(r.calls.length, 0, 'nothing spawned');
   // a harness whose adapter runs with "let the tool decide" still does
   const g = recorder('OTHER');
-  await triagePrComment({ body: 'rename x', engine: 'gemini', cwd: scratch, runClaudeImpl: g.run, pickModel: noModel });
+  await triagePrComment({ body: 'rename x', engine: 'qwen', cwd: scratch, runClaudeImpl: g.run, pickModel: noModel });
   assert.equal(g.calls.length, 1);
 });
 

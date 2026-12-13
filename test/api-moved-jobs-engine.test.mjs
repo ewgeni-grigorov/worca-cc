@@ -51,7 +51,7 @@ after(async () => {
 test('model-jobs: the moved text jobs are covered on every Chat harness, agent generation where a write run has a sandbox', () => {
   for (const id of ['naming', 'automationTriage', 'commandSummary', 'pinpoint', 'workflowTestJudge']) assert.equal(jobRow(id).engines, 'helpers', id);
   const quick = (e) => coversOf('quick', e);
-  for (const e of ['claude', 'codex', 'gemini', 'opencode']) {
+  for (const e of ['claude', 'codex', 'qwen', 'opencode']) {
     for (const label of ['Run naming', 'Automation triage', 'Command summaries']) assert.ok(quick(e).includes(label), `${e}: ${label}`);
   }
   assert.ok(coversOf('everyday', 'codex').includes('Agent generation'));

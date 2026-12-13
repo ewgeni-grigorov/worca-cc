@@ -28,20 +28,20 @@ test('helperLaunch: Codex and Copilot keep today\'s spawn options (I4)', () => {
   assert.deepEqual(helperLaunch('copilot'), { engine: 'copilot', sandbox: 'read-only' });
 });
 
-test('helperLaunch: Gemini, Goose, OpenCode and Qwen run locked down', () => {
-  for (const e of ['gemini', 'goose', 'opencode', 'qwen']) {
+test('helperLaunch: Goose, OpenCode and Qwen run locked down', () => {
+  for (const e of ['goose', 'opencode', 'qwen']) {
     assert.deepEqual(helperLaunch(e), { engine: e, sandbox: 'read-only', askLockdown: true, envScrub: true }, e);
   }
 });
 
 test('helperLaunch: Cursor, an unknown engine and an off engine are refused with a refusal', () => {
-  for (const e of ['cursor', 'nope']) {
+  for (const e of ['cursor', 'gemini', 'nope']) {
     assert.throws(() => helperLaunch(e), (err) => err instanceof HelperRefused && err.refusal.code === 'engine-cannot' && err.refusal.engine === e && err.refusal.purpose === 'helper', e);
   }
   writeProjectSettings(scope, { 'engines.off': ['qwen'] });
   try {
     assert.throws(() => helperLaunch('qwen', { scope }), (err) => err instanceof HelperRefused && err.refusal.code === 'engine-off');
-    assert.deepEqual(helperLaunch('gemini', { scope }).engine, 'gemini', 'an engine that is on still launches');
+    assert.deepEqual(helperLaunch('goose', { scope }).engine, 'goose', 'an engine that is on still launches');
   } finally { writeProjectSettings(scope, { 'engines.off': [] }); }
 });
 
@@ -81,14 +81,14 @@ test('helperModel: "Let <tool> decide" on the role is a call with no model flag,
 test('runHelper: a locked-down engine passes the lockdown to the spawn and gets its model', async () => {
   const calls = [];
   const run = async (o) => { calls.push(o); return { text: 'hello' }; };
-  const out = await runHelper('gemini', { job: 'chatSuggestion', systemPrompt: 's', prompt: 'p', model: 'gemini-2.5-flash', cwd: '/w', run });
+  const out = await runHelper('qwen', { job: 'chatSuggestion', systemPrompt: 's', prompt: 'p', model: 'qwen3-coder', cwd: '/w', run });
   assert.equal(out, 'hello');
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].engine, 'gemini');
+  assert.equal(calls[0].engine, 'qwen');
   assert.equal(calls[0].sandbox, 'read-only');
   assert.equal(calls[0].askLockdown, true);
   assert.equal(calls[0].envScrub, true);
-  assert.equal(calls[0].model, 'gemini-2.5-flash');
+  assert.equal(calls[0].model, 'qwen3-coder');
   assert.equal(calls[0].cwd, '/w');
 });
 

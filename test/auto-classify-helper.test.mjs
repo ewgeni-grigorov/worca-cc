@@ -1,5 +1,5 @@
 // test/auto-classify-helper.test.mjs — the Auto classifier's spawn options come from helperLaunch (run-helper.mjs):
-// gemini/goose/opencode/qwen run locked down and never get the repo look, codex/copilot keep today's options, an off
+// goose/opencode/qwen run locked down and never get the repo look, codex/copilot keep today's options, an off
 // engine is refused before anything spawns. Fake `run` only: no CLI is spawned.
 import { test, after } from 'node:test';
 import { rmSync } from 'node:fs';
@@ -26,7 +26,7 @@ const fakeRun = () => {
 const input = (engine, over = {}) => ({ taskText: 'Build the thing', models: [], registry: REG, model: 'm', engine, cwd: process.cwd(), ...over });
 
 test('a look on an engine that cannot read the repo is forced off: no file tools, no turn cap, no Repository section', async () => {
-  for (const e of ['gemini', 'goose', 'opencode', 'qwen']) {
+  for (const e of ['goose', 'opencode', 'qwen']) {
     const { run, calls } = fakeRun();
     await classifyTask(input(e, { repoLook: true }), { run });
     const o = calls[0];
@@ -38,8 +38,8 @@ test('a look on an engine that cannot read the repo is forced off: no file tools
   }
 });
 
-test('gemini, goose, opencode and qwen run the classifier locked down: read-only, askLockdown, scrubbed env', async () => {
-  for (const e of ['gemini', 'goose', 'opencode', 'qwen']) {
+test('goose, opencode and qwen run the classifier locked down: read-only, askLockdown, scrubbed env', async () => {
+  for (const e of ['goose', 'opencode', 'qwen']) {
     const { run, calls } = fakeRun();
     await classifyTask(input(e), { run });
     const o = calls[0];

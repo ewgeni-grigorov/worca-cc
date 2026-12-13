@@ -117,12 +117,12 @@ test('1c. the summary under the tiles: the default, the harnesses also on, the o
   const vm = build({ ...SETTINGS, runEngine: 'opencode' }, 'opencode', { extra: { locks } });
   const { root } = draw(vm, { locks });
   const lines = texts(root.querySelectorAll('.mdl-hx-block .mdl-jobs-summary'));
-  assert.deepEqual(lines, ['Default: OpenCode. Also on (pick by hand): OpenAI Codex. Off: Claude Code, GitHub Copilot, Cursor, Gemini CLI, Goose, Qwen Code.',
+  assert.deepEqual(lines, ['Default: OpenCode. Also on (pick by hand): OpenAI Codex. Off: Claude Code, GitHub Copilot, Cursor, Antigravity (AGY), Goose, Qwen Code.',
     'OpenCode cannot run helper jobs and agent generation.']);
   assert.equal(root.querySelector('.mdl-hx-block').dataset.minLevel, 'expert');
   // Nothing off, a default that can run everything: one line, and no "Off:" part.
   const plain = draw(build(SETTINGS, 'claude')).root;
-  assert.deepEqual(texts(plain.querySelectorAll('.mdl-jobs-summary')), ['Default: Claude Code. Also on (pick by hand): OpenAI Codex, GitHub Copilot, Cursor, Gemini CLI, Goose, OpenCode, Qwen Code.']);
+  assert.deepEqual(texts(plain.querySelectorAll('.mdl-jobs-summary')), ['Default: Claude Code. Also on (pick by hand): OpenAI Codex, GitHub Copilot, Cursor, Antigravity (AGY), Goose, OpenCode, Qwen Code.']);
   // Only the default is on: no "Also on". A broker-locked harness is neither on nor off. Cursor runs no chat or helper jobs.
   const only = [...off(...ALL_BUT('cursor', 'gemini')), { name: 'gemini', reason: 'the broker is on', kind: 'broker' }];
   const solo = draw(build({ ...SETTINGS, runEngine: 'cursor' }, 'cursor', { extra: { locks: only } }), { locks: only }).root;
@@ -186,7 +186,7 @@ test('1e. the Off tile of the view stays clickable, a broker one does not, and a
     root.querySelector('[data-engine="codex"] .mdl-hx-state').textContent], [false, 'true', 'Off']);
   const locked = draw(build(SETTINGS, 'gemini', { extra: { locks } }), { locks }).root;
   assert.equal(locked.querySelectorAll('.mdl-hx-t[aria-pressed="true"]').length, 0, 'no fallback to Claude Code');
-  assert.match(locked.querySelector('.mdl-hx-refusal').textContent, /^Gemini CLI cannot run here: the broker is on\.$/);
+  assert.match(locked.querySelector('.mdl-hx-refusal').textContent, /^Antigravity \(AGY\) cannot run here: the broker is on\.$/);
 });
 
 test('2. an overridden row and a following row', () => {
@@ -475,7 +475,7 @@ test('6. engine-locks: a broker lock disables a picker option, an off one only s
   assert.equal(lockEngineOptions(select), false, 'the selected option (Claude Code) is not locked');
   const opt = (v) => [...select.options].find((o) => o.value === v);
   assert.deepEqual([opt('codex').disabled, opt('codex').title, opt('codex').textContent], [false, 'Off: turn on in Models', 'OpenAI Codex · Off: turn on in Models']);
-  assert.deepEqual([opt('gemini').disabled, opt('gemini').textContent], [true, 'Gemini CLI: off while the credential broker is on']);
+  assert.deepEqual([opt('gemini').disabled, opt('gemini').textContent], [true, 'Antigravity (AGY): off while the credential broker is on']);
   assert.equal(opt('claude').textContent, 'Claude Code');
   lockEngineOptions(select);
   assert.equal(opt('codex').textContent, 'OpenAI Codex · Off: turn on in Models', 'applied twice: one suffix');
@@ -484,7 +484,7 @@ test('6. engine-locks: a broker lock disables a picker option, an off one only s
   select.value = 'gemini';
   lockEngineOptions(select);
   assert.deepEqual([opt('codex').textContent, opt('codex').disabled, opt('codex').title, opt('gemini').disabled, opt('gemini').textContent],
-    ['OpenAI Codex', false, '', false, 'Gemini CLI'], 'a lifted lock leaves no suffix, no disabled option, no title');
+    ['OpenAI Codex', false, '', false, 'Antigravity (AGY)'], 'a lifted lock leaves no suffix, no disabled option, no title');
   assert.equal(opt('claude').textContent, 'Claude Code · Off: turn on in Models');
   setEngineLocks([{ engine: 'gemini', reason: 'the broker is on', kind: 'broker' }]);
   assert.equal(lockEngineOptions(select), true, 'the selected option is broker-locked');

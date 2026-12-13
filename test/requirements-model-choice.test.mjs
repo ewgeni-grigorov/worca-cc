@@ -77,7 +77,7 @@ test('briefDefault (D18): a repo-reading engine stays; gemini-like (no repo) is 
   assert.equal(ok.fallbackReason, null);
   const cap = deps('gemini', { engines: () => ['claude', 'codex', 'gemini'] });
   const no = await briefDefault({ projectKey: 'k' }, cap);
-  refused(no, "Gemini CLI can't read the repo, so it can't make a Product brief.");
+  refused(no, "Antigravity (AGY) can't run Requirements. Change the model.");
   refused(await briefDefault({ projectKey: 'k' }, deps('cursor')), "Cursor can't run Requirements. Change the model.");
   const off = await briefDefault({ projectKey: 'k' }, deps('codex', { readiness: async () => [{ name: 'codex', ready: false, reason: 'not signed in' }] }));
   assert.equal(off.choice, null);

@@ -69,11 +69,11 @@ test('launchOptions: file off Claude, Claude and Cursor throw', () => {
 test('stepNotices: verbatim, in order', () => {
   const files = [{ name: 'a.png', kind: 'image', bytes: 10 }, { name: 'b.txt', kind: 'text', bytes: 30 * 1024 }, { name: 'c.txt', kind: 'text', bytes: 5 }];
   assert.deepEqual(stepNotices({ engine: 'gemini', profile: 'repo', files, estimated: true }), [
-    "Repo not read: Gemini CLI can't read the repo.",
-    'a.png skipped: Gemini CLI gets files as text only.',
-    'b.txt skipped: it is too large for Gemini CLI.',
-    'Gemini CLI keeps its own copy of this step in its history on this computer.',
-    'Cost estimated: Gemini CLI reports none.',
+    "Repo not read: Antigravity (AGY) can't read the repo.",
+    'a.png skipped: Antigravity (AGY) gets files as text only.',
+    'b.txt skipped: it is too large for Antigravity (AGY).',
+    'Antigravity (AGY) keeps its own copy of this step in its history on this computer.',
+    'Cost estimated: Antigravity (AGY) reports none.',
   ]);
   assert.deepEqual(stepNotices({ engine: 'claude', profile: 'repo', files }), []);
   assert.deepEqual(stepNotices({ engine: 'codex', profile: 'repo' }), []);
@@ -89,6 +89,7 @@ test('notReadyWords: four shapes and Cursor', () => {
   const o = notReadyWords('qwen', 'boom');
   assert.equal(o.short, 'Not ready');
   assert.equal(o.sentence, "Qwen Code can't run this step: boom. Change the model, or try again.");
+  assert.deepEqual(notReadyWords('gemini', ''), { short: 'Not available', sentence: "Antigravity (AGY) can't run Requirements. Change the model." });
   assert.deepEqual(notReadyWords('cursor', ''), { short: 'Not available', sentence: "Cursor can't run Requirements. Change the model." }, 'a refusal, never "starts on Claude"');
 });
 
@@ -111,5 +112,5 @@ test('companyOf and sameCompany', () => {
 test('harnessLine', () => {
   assert.equal(harnessLine('claude'), null);
   assert.equal(harnessLine('codex'), 'OpenAI Codex reads the repo read-only. Files go to it as text.');
-  assert.equal(harnessLine('gemini'), "Gemini CLI can't read the repo. Files go to it as text.");
+  assert.equal(harnessLine('gemini'), "Antigravity (AGY) can't read the repo. Files go to it as text.");
 });

@@ -10,6 +10,7 @@ import { getDb, prepare } from '../src/core/db.mjs';
 import { projectKey } from '../src/core/store.mjs';
 import { checkRows } from './helpers/rows.mjs';
 import { createAgentGen, resolveAgentGenModel, _testing } from '../src/core/agent-gen.mjs';
+import { sanitizeIcon } from '../src/shared/graph/manifest.mjs';
 
 useTempHome(after);
 
@@ -243,6 +244,48 @@ test('the harness: a default without a write-capable run adapter, or one that is
       assert.equal(out.status, 'error');
       assert.equal(events.filter((e) => e.type === 'agentgen-error').length, 1);
       assert.equal(events.filter((e) => e.type === 'agentgen-done').length, 0);
+    } },
+  ]);
+});
+
+test('a generated icon is coerced, never refused: bare path data is dropped, <svg> is unwrapped, iconImage is gone', async () => {
+  const { mkdir, writeFile } = await import('node:fs/promises');
+  const PORTS = {
+    metaVersion: 2, key: 'iconAgent', displayName: 'Icon', runnerType: 'producer',
+    inputs: [], outputs: [{ id: 'doc', type: 'md', filename: 'doc.md' }],
+  };
+  const finalize = async (extra) => {
+    const gen = createAgentGen({ name: 'Icon Agent', purpose: 'p', claude: { mock: true } });
+    gen._runClaude = async () => {
+      await mkdir(gen.scratchDir, { recursive: true });
+      await writeFile(gen.mdPath, '# Icon Agent\n\nbody\n', 'utf8');
+      await writeFile(gen.metaPath, JSON.stringify({ ...PORTS, ...extra }), 'utf8');
+    };
+    const out = await gen.run();
+    assert.equal(out.status, 'done');
+    return out.draft.meta;
+  };
+  const FRAGMENT = '<path d="M12 2L2 7l10 5 10-5-10-5z"/>';
+  await checkRows([
+    { name: 'bare path data finalizes with no icon', run: async () => {
+      assert.ok(!(await finalize({ icon: 'M12 2L2 7' })).icon);
+    } },
+    { name: 'an <svg>-wrapped icon finalizes to the clean fragment', run: async () => {
+      const meta = await finalize({ icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${FRAGMENT}</svg>` });
+      assert.equal(meta.icon, `<g fill="currentColor" stroke="none">${FRAGMENT}</g>`);
+      assert.equal(sanitizeIcon(meta.icon), meta.icon);
+    } },
+    { name: 'a clean fragment is kept byte-identical', run: async () => {
+      assert.equal((await finalize({ icon: FRAGMENT })).icon, FRAGMENT);
+    } },
+    { name: 'a generated iconImage is dropped', run: async () => {
+      const meta = await finalize({ icon: FRAGMENT, iconImage: { id: 'ci_0123456789ab', name: 'x', url: 'data:image/png;base64,AAAA' } });
+      assert.ok(!meta.iconImage);
+    } },
+    { name: 'the prompt asks for an SVG fragment with no <svg> wrapper', run: () => {
+      const block = createAgentGen({ name: 'X', purpose: 'p', claude: { mock: true } })._metaSchemaBlock();
+      assert.match(block, /SVG fragment/);
+      assert.match(block, /no <svg> wrapper/);
     } },
   ]);
 });

@@ -18,9 +18,9 @@ export class HelperRefused extends JobModelRefusal {
   }
 }
 
-// gemini, goose, opencode and qwen run a helper job locked down like their chat: engine tools off, no MCP server, a scrubbed env.
+// goose, opencode and qwen run a helper job locked down like their chat: engine tools off, no MCP server, a scrubbed env.
 // Codex and Copilot keep the read-only spawn they have always had (I4); Claude keeps each caller's own options.
-const LOCKED_DOWN = Object.freeze(['gemini', 'goose', 'opencode', 'qwen']);
+const LOCKED_DOWN = Object.freeze(['goose', 'opencode', 'qwen']);
 
 /**
  * The spawn options of a helper job on `engine` (blank = the default harness): `{}` on Claude, else `{engine, sandbox, …}`.
@@ -36,7 +36,7 @@ export function helperLaunch(engine, { scope = null } = {}) {
 
 /**
  * The model a helper `job` runs on `engine`: the job's role (or slot), else Worca's role default (Claude, Codex), else the
- * chat descriptor's own model (Copilot), else the Chat pick on that engine (`chatModel`: Gemini, Goose, OpenCode, Qwen).
+ * chat descriptor's own model (Copilot), else the Chat pick on that engine (`chatModel`: Goose, OpenCode, Qwen).
  * @returns {{model:(string|undefined), effort:(string|undefined)}}  `model` is undefined only for "Let <tool> decide"
  * @throws {HelperRefused} no model: the role is unset, or the engine has none to floor on
  */

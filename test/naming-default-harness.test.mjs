@@ -45,12 +45,12 @@ test('suggestNames: a non-Claude default is picked, handed to pickModel and spaw
   assert.equal(r.calls[0].effort, 'low');
 });
 
-test('suggestNames: a locked-down default (gemini) spawns with askLockdown and no model when its tool decides', async () => {
-  writeUser({ runEngine: 'gemini' });
+test('suggestNames: a locked-down default (qwen) spawns with askLockdown and no model when its tool decides', async () => {
+  writeUser({ runEngine: 'qwen' });
   const r = recorder(NAME);
   const out = await suggestNames(base, { settings, run: r.run });
   assert.equal(out.source, 'model');
-  assert.equal(r.calls[0].engine, 'gemini');
+  assert.equal(r.calls[0].engine, 'qwen');
   assert.equal(r.calls[0].askLockdown, true);
   assert.equal(r.calls[0].model, undefined);
 });

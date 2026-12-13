@@ -83,8 +83,8 @@ test('briefDefault: an off engine is refused; a harness that cannot read the rep
   off();
   const no = await briefDefault(scope, deps('gemini'));
   assert.equal(no.choice, null);
-  assert.equal(no.fallbackReason, "Gemini CLI can't read the repo, so it can't make a Product brief.");
-  assert.equal(no.refusal.purpose, 'repoHelper');
+  assert.equal(no.fallbackReason, "Antigravity (AGY) can't run Requirements. Change the model.");
+  assert.equal(no.refusal.purpose, 'requirements', 'Antigravity (AGY) cannot run Requirements at all');
   const ok = await briefDefault(scope, deps('codex'));
   assert.equal(ok.choice.engine, 'codex');
   assert.equal(ok.fallbackReason, null);

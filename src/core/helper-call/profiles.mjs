@@ -63,7 +63,7 @@ export function stepNotices({ engine, profile, files = [], estimated = false }) 
 export function notReadyWords(engine, reason, { broker = false, job = 'Requirements' } = {}) {
   const H = engineLabel(engine);
   const text = String(reason || '');
-  if (engine === 'cursor') {
+  if (engine === 'cursor' || engine === 'gemini') {
     return { short: 'Not available', sentence: `${H} can't run ${job}. Change the model.` };
   }
   if (broker || /\bbroker\b/i.test(text)) {

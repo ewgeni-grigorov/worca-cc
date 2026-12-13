@@ -1,4 +1,4 @@
-// test/gemini-qwen-helpers.test.mjs — on a Gemini CLI or Qwen Code run worca's text helper jobs (title) run on that CLI
+// test/gemini-qwen-helpers.test.mjs — on a Qwen Code run worca's text helper jobs (title) run on that CLI
 // itself, locked down (askLockdown), and the repo-reading night decider is refused (engine-cannot): nothing moves to
 // Claude (model-env.mjs helperEngineFor, helper-call/run-helper.mjs). The Test button on
 // one of their models runs in a scratch cwd and names that CLI's sign-in when it is signed out.
@@ -12,9 +12,8 @@ import { createOrchestrator } from '../src/core/orchestrator.mjs';
 import { mockSpawnLog } from '../src/core/claude-runner.mjs';
 import { addGlobalModel } from '../src/core/settings.mjs';
 import { testModel } from '../src/core/model-test.mjs';
-import { GEMINI_SIGNED_OUT_HINT } from '../src/core/engines/gemini.mjs';
 import { QWEN_SIGNED_OUT_HINT } from '../src/core/engines/qwen.mjs';
-import { fakeGemini, fakeQwen } from './helpers/fake-gemini-family.mjs';
+import { fakeQwen } from './helpers/fake-gemini-family.mjs';
 import { tmpDir } from './helpers/tmp.mjs';
 
 useTempHome(after);
@@ -32,7 +31,6 @@ beforeEach(() => writeUser({}));
 
 const POSIX = process.platform === 'win32' ? { skip: 'POSIX shell fixtures' } : {};
 const ENGINES = [
-  { engine: 'gemini', fake: fakeGemini, hint: GEMINI_SIGNED_OUT_HINT, signedOut: { lines: [{ type: 'init', session_id: 's' }, { type: 'result', status: 'error', error: { type: 'unknown', message: 'API key not valid. Please pass a valid API key.' } }], exit: 1 } },
   { engine: 'qwen', fake: fakeQwen, hint: QWEN_SIGNED_OUT_HINT, signedOut: { lines: [{ type: 'result', subtype: 'error_during_execution', is_error: true, error: { message: 'No auth type is selected.' } }], exit: 1 } },
 ];
 

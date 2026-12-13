@@ -79,7 +79,7 @@ test('renderEngineSection: the Cursor card has step rows, no helper table at all
   assert.deepEqual(enginePatchToSettingsBody({ 'models.cursor.steps.planner': { model: 'my-cursor-m' } }), { stepModels: { cursor: { planner: { model: 'my-cursor-m' } } } });
 });
 
-for (const [engine, label] of [['gemini', 'Gemini CLI'], ['qwen', 'Qwen Code']]) {
+for (const [engine, label] of [['gemini', 'Antigravity (AGY)'], ['qwen', 'Qwen Code']]) {
   test(`renderEngineSection: the ${label} card is Cursor's shape without a jobs list: steps only, its default label, no helper table`, () => {
     const doc = new JSDOM('<!doctype html><div id="h"></div>').window.document;
     const host = doc.getElementById('h');
@@ -89,7 +89,7 @@ for (const [engine, label] of [['gemini', 'Gemini CLI'], ['qwen', 'Qwen Code']])
     assert.equal(card.querySelector('h3 .beta-badge')?.textContent, 'Beta');
     const plan = card.querySelector(`[data-setting="models.${engine}.steps.planner"] .inherit-model`);
     assert.deepEqual([...plan.options].map((o) => o.value), ['', 'm1']);
-    assert.match(plan.options[0].textContent, new RegExp(`${label}'s default model`));
+    assert.match(plan.options[0].textContent, new RegExp(`${label.replace(/[()]/g, '\\$&')}'s default model`));
     assert.equal(card.querySelector('.engine-helpers'), null, 'no jobs given: no helper table, and no note sending them to Claude');
     assert.deepEqual(enginePatchToSettingsBody({ [`models.${engine}.steps.planner`]: { model: 'm1' } }), { stepModels: { [engine]: { planner: { model: 'm1' } } } });
   });
@@ -99,7 +99,7 @@ test('renderAskEngineSection offers no Cursor engine', () => {
   const doc = new JSDOM('<!doctype html><div id="h"></div>').window.document;
   const host = doc.getElementById('h');
   renderAskEngineSection(host, { catalog: CATALOG });
-  assert.deepEqual([...host.querySelectorAll('[data-setting="askEngine"] option')].map((o) => o.value).filter(Boolean), ['codex', 'copilot', 'gemini', 'goose', 'opencode', 'qwen'], 'Claude is the default option, listed once');
+  assert.deepEqual([...host.querySelectorAll('[data-setting="askEngine"] option')].map((o) => o.value).filter(Boolean), ['codex', 'copilot', 'goose', 'opencode', 'qwen'], 'Claude is the default option, listed once');
   assert.match(host.textContent, /Chat on [^.]*Qwen Code needs a model of their own: add one for each on the Models page\./, "engines that ship no model say how to get one");
 });
 

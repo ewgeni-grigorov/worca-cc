@@ -84,14 +84,14 @@ test('an invalid layer is skipped once with a warning, never thrown (Review Focu
   const orig = console.warn;
   console.warn = (m) => warns.push(String(m));
   try {
-    writeUser({ runEngine: 'gpt', pipelineCostLimitUsd: -3, stepModels: { codex: { planner: { model: 'gpt-5.5', effort: 'max' } } },
+    writeUser({ runEngine: 'gpt', pipelineCostLimitUsd: -3, stepModels: { codex: { planner: { model: 'gpt-5.5', effort: 'none' } } },
       utilityModels: { codex: { title: { model: 'claude-opus-5-5' } } } });
     writeProjectRow({ extra: { settings: { runEngine: 'codex', askMaxTurns: 'lots' } } });
     assert.deepEqual(pick(resolveSetting('run.engine', { projectDir: dir })), { value: 'codex', source: 'project' });
     assert.deepEqual(pick(resolveSetting('pipelineCostLimitUsd', { projectDir: dir })), { value: null, source: 'default' });
     assert.deepEqual(pick(resolveSetting('pipelineCostLimitUsd', { projectDir: dir })), { value: null, source: 'default' });
     assert.deepEqual(pick(resolveSetting('askMaxTurns', { projectDir: dir })), { value: 400, source: 'default' });
-    assert.deepEqual(pick(resolveSetting('models.codex.steps.planner', { projectDir: dir })), { value: undefined, source: 'default' }, 'max is not a Codex effort');
+    assert.deepEqual(pick(resolveSetting('models.codex.steps.planner', { projectDir: dir })), { value: undefined, source: 'default' }, 'none is not a Codex effort');
     assert.deepEqual(pick(resolveSetting('models.codex.utility.title', { projectDir: dir })), { value: undefined, source: 'default' }, 'a known Claude model is invalid in a Codex slot');
     writeProjectRow({ extra: { settings: { runEngine: 'nope' } } });
     writeUser({ runEngine: 'codex' });
@@ -179,14 +179,15 @@ test('Cursor: step slots only, and no helper slot borrowed from Claude', () => {
   writeUser({});
 });
 
-test('Gemini CLI and Qwen Code: step slots and the helper slots (they run locked-down helper jobs); Cursor keeps step slots only', () => {
+test('Qwen Code: step slots and the helper slots (it runs locked-down helper jobs); Cursor and Antigravity (AGY) keep step slots only', () => {
   const ids = settingIds({ roles: ['plan'] });
-  for (const e of ['gemini', 'qwen']) {
+  for (const e of ['qwen']) {
     assert.deepEqual(ids.filter((id) => id.startsWith(`models.${e}.`)), [`models.${e}.steps.plan`, `models.${e}.utility.title`, `models.${e}.utility.classifier`,
       `models.${e}.utility.overview`, `models.${e}.utility.prDescription`, `models.${e}.memoryDefrag`, `models.${e}.workspaceScan`, `models.${e}.secondOpinion`]);
     assert.deepEqual(utilityModelFor(e, 'title'), { model: null, effort: null, source: 'default' });
   }
   assert.deepEqual(ids.filter((id) => id.startsWith('models.cursor.')), ['models.cursor.steps.plan'], 'Cursor runs no helper jobs');
+  assert.deepEqual(ids.filter((id) => id.startsWith('models.gemini.')), ['models.gemini.steps.plan'], 'Antigravity (AGY) has no locked-down Chat, so no helper jobs');
 });
 
 test('pr.open: project > team default > none; no user layer (settings.json is ignored)', () => {
