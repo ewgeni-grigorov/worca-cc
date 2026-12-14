@@ -1208,4 +1208,4 @@ Chips: Runs · Pull requests
 
 Pull requests (add each number when it opens):
 
-- A run's PR follows its branch's upstream
+- A run's PR follows its branch's upstream (#1962)
