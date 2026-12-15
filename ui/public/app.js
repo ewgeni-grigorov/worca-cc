@@ -6759,9 +6759,9 @@ function renderWorkflowBody(r, panel, pq) {
   body.appendChild(ta);
   const foot = document.createElement('div'); foot.className = 'qpanel-foot';
   const mk = (cls, text) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = text; return b; };
-  const cancel = mk('qcancel wf-cancel', 'Cancel run');
-  const revise = tagLevel(mk('qopen wf-revise', 'Revise'), 'advanced');
-  const send = mk('qopen wf-send', 'Send'); send.hidden = true;
+  const cancel = mk('btn btn-danger wf-cancel', 'Cancel run');
+  const revise = tagLevel(mk('btn wf-revise', 'Revise'), 'advanced');
+  const send = mk('btn wf-send', 'Send'); send.hidden = true;
   const accept = mk('btn btn-primary wf-accept', 'Accept & run');
   accept.dataset.qpanelSubmit = '';
   accept.dataset.busyLabel = 'Starting…';                 // A31: setPanelBusy's primary swap reads it
