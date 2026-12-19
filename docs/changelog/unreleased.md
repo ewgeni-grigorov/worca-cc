@@ -1298,3 +1298,22 @@ Chips: Watch PR · Git
 Pull requests (add each number when it opens):
 
 - Watch PR merges the base from the pull request's repository
+
+## Antigravity runs on managed machines
+
+**Antigravity (AGY) runs now work where an admin enforces "Proceed in sandbox", a run whose tools were all denied fails instead of finishing green, and Logs show Antigravity's thinking.**
+
+Some organisations set Antigravity's terminal commands to *Proceed in sandbox*. That overrides the flag worca uses to
+approve tools. Headless agy cannot ask, so it denied every command, and the run finished as a success with no changes.
+worca now gives agy allow rules: writes in the checkout and the run's folders, and a list of common commands, run in
+the sandbox or outside it when the sandbox blocks them. Set `agyAllowCommands` in settings.json to choose the commands.
+If agy still denies every tool and the agent says nothing, the step fails and names what was denied.
+
+The Logs tab now shows Antigravity's thinking too. agy leaves it out of the stream worca reads, so worca picks each
+step's thinking up from agy's own transcript as soon as the step finishes, and shows it as a Thinking row.
+
+Chips: Antigravity · Guardrails · Logs
+
+Pull requests (add each number when it opens):
+
+- Antigravity runs on managed machines
