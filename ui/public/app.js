@@ -5750,6 +5750,16 @@ const cloneLogViewSeg = () => {
 // the person opened stays open. Per row; a History refetch re-projects its records and collapses them again.
 const expandedThinking = new WeakSet();
 
+// Paint an OPENED row's text as markdown through the page's sanitised pipeline. Until the bundle is ready (or if it
+// fails) the plain text stays; once ready the row upgrades in place, if it is still attached and still open.
+function paintThinkingText(textEl, rec) {
+  if (textEl.dataset.md === '1') return;
+  if (bindMarkdown(textEl, rec.text)) { textEl.dataset.md = '1'; return; }
+  void bindMarkdownReady().then((ok) => {
+    if (ok && textEl.isConnected && expandedThinking.has(rec)) paintThinkingText(textEl, rec);
+  });
+}
+
 function buildThinkingBody(rec) {
   const body = document.createElement('div');
   body.className = 'log-thinking-body';
@@ -5762,6 +5772,7 @@ function buildThinkingBody(rec) {
   text.textContent = String(rec.text ?? '');
   body.append(note, text);
   body.hidden = !expandedThinking.has(rec);
+  if (!body.hidden) paintThinkingText(text, rec);
   return body;
 }
 
@@ -5789,6 +5800,7 @@ function buildThinkingMsg(rec) {
     body.hidden = !open;
     head.setAttribute('aria-expanded', String(open));
     if (open) expandedThinking.add(rec); else expandedThinking.delete(rec);
+    if (open) paintThinkingText(body.querySelector('.log-thinking-text'), rec);
   });
   msg.append(head, body);
   return msg;
