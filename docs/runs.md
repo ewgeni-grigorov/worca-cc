@@ -143,9 +143,12 @@ At most 524,288 characters. Over the API it is the `plan` field of `POST /api/ru
 
 On **New run**, pick **Plan** as the task source (Advanced, beside Prompt and Markdown). Then say where the plan is:
 
-- **From a run**: type the run's 8-character id, pick its file (its `.md` files are listed), and tick the files that
+- **From a run**: type the run's 8-character id, or press **Browse…** beside it to pick from this project's finished
+  runs (a workspace's, for a workspace run). Then pick its file (its `.md` files are listed), and tick the files that
   go with the plan among the ones attached to that run (**Goes with the plan**).
-- **From the project**: the file's path in the project, such as `plans/billing-page.md`.
+- **From the project**: the file's path in the project, such as `plans/billing-page.md`, or press **Browse…** beside it
+  to walk the project's folders and pick a `.md` file (a workspace asks which member first). **Browse…** is off while
+  no project is selected, and it does not open folders that start with a dot, such as `.claude/`; type those paths.
 - **Paste**: the plan itself.
 
 Under all three, **Request (optional)** is anything to add to the plan, such as what to leave out; it is sent as the
