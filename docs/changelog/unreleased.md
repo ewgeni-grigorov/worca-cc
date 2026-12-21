@@ -3,6 +3,20 @@
 Notes on merged features that have no release page yet. `/worca-changelog` folds
 them into the next page and empties this file.
 
+## Thinking rows show their formatting
+
+**An opened Thinking row in Logs now shows the model's formatting: bold titles, code and lists.**
+
+Gemini (Antigravity) and other models write their thinking in markdown. The row used to show the raw `**` and
+backticks. The collapsed row's one-line preview, and the CLI's `Thinking:` line, show the text without the markers.
+Search and copy still use the original text.
+
+Chips: Logs
+
+Pull requests (add each number when it opens):
+
+- Thinking rows show their formatting
+
 ## A new setup guide
 
 **The setup guide is new. Each step asks one thing, and Finish takes you to Chat.**

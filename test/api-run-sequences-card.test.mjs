@@ -486,11 +486,22 @@ test('a branch only on the remote starts: the Fixed branch on the card door, a n
   } finally {
     await stopAndSettle(runs, (e) => ticketIds.includes(e.id));
     writeProjectSettings({ projectDir: dir }, { 'chat.sourceBranch': 'require', 'chat.sourceBranchFixed': null });
-    execFileSync('git', ['remote', 'remove', 'origin'], { cwd: dir });
+    await gitWhenConfigFree(['remote', 'remove', 'origin'], dir);
     for (const name of ['release/x', 'release/y']) { try { execFileSync('git', ['branch', '-D', name], { cwd: dir, stdio: 'ignore' }); } catch { /* never made locally */ } }
     await rmWithRetry(bare);
   }
 });
+
+/** git in `cwd`, retried for a few seconds while another git (a stopped run's branch setup) still holds .git/config.lock. */
+async function gitWhenConfigFree(args, cwd, { timeoutMs = 10_000 } = {}) {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    try { return execFileSync('git', args, { cwd, stdio: 'pipe' }); } catch (err) {
+      if (!/could not lock config file/.test(String(err.stderr || '')) || Date.now() > until) throw err;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+}
 
 /** The install default set to Permissive (an install from before v81) for one block. */
 async function permissiveDefault(fn) {

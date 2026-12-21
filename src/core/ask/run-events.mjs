@@ -19,7 +19,7 @@ export const RUN_EVENT_PARENT_REFUSED = Object.freeze(['change_setting', 'pause_
 // files or the chat's attachments and calls out to nothing; or it only posts a card; or it is a widget tool or show_files.
 export const RUN_EVENT_TOOLS_ALLOWED = Object.freeze([
   // Runs and their files.
-  'get_run', 'get_run_diff', 'get_run_progress', 'get_run_checkout', 'list_runs', 'list_run_artifacts', 'read_run_artifact',
+  'get_run', 'get_run_diff', 'get_run_progress', 'get_run_logs', 'get_step_transcript', 'get_run_timeline', 'get_run_checkout', 'list_runs', 'list_run_artifacts', 'read_run_artifact',
   'list_running_actions', 'list_people',
   // The chat's own.
   'read_attachment', 'list_diff_comments', 'list_worktrees', 'list_blocks', 'read_output', 'read_file', 'grep', 'glob',
