@@ -180,3 +180,50 @@ test('a project that keeps the id as a legacy custom model keeps its picks; step
   const graph = JSON.parse(db.prepare('SELECT graph FROM workflows WHERE id = ?').get('wf_zen_graph').graph);
   assert.deepEqual(graph.nodes[0].config, { model: 'gemini-4-zen', effort: 'low' });
 });
+
+test('a -minimal entry is not merged (agy --effort has no minimal); effortsAfter counts the base entry\'s own efforts', async () => {
+  writeSettings({});
+  await addGlobalModel({ id: 'gemini-4-iron', label: 'Gemini Iron (AGY)', engine: 'gemini', efforts: ['medium'] });
+  await addGlobalModel({ id: 'gemini-4-iron-low', label: 'Gemini Iron (Low) (AGY)', engine: 'gemini' });
+  await addGlobalModel({ id: 'gemini-4-iron-minimal', label: 'Gemini Iron (Minimal) (AGY)', engine: 'gemini' });
+  const g = agyVariantGroups().find((x) => x.base === 'gemini-4-iron');
+  assert.deepEqual(g.variants.map((v) => v.id), ['gemini-4-iron-low']);
+  assert.deepEqual([g.efforts, g.effortsAfter, g.baseExists], [['low'], ['low', 'medium'], true]);
+  const r = await mergeAgyVariants('gemini-4-iron');
+  assert.deepEqual(r.removed, ['gemini-4-iron-low']);
+  const minimal = listGlobalModels().find((x) => x.id === 'gemini-4-iron-minimal');
+  assert.ok(minimal, 'the -minimal entry stays');
+  assert.deepEqual(minimal.efforts, [], 'its tier is in the id: no effort box');
+});
+
+test('saved runs and presets of a project that keeps the id as a legacy custom model keep their picks; global rows move', async () => {
+  writeSettings({});
+  const { getDb } = await import('../src/core/db.mjs');
+  const { projectKey } = await import('../src/core/store.mjs');
+  await addGlobalModel({ id: 'gemini-4-tin-low', label: 'Gemini Tin (Low) (AGY)', engine: 'gemini' });
+  await addGlobalModel({ id: 'gemini-4-tin-high', label: 'Gemini Tin (High) (AGY)', engine: 'gemini' });
+  const pKeep = tmpDir('worca-cc-agy-merge-tin-keep-'); const pMove = tmpDir('worca-cc-agy-merge-tin-move-');
+  dirs.push(pKeep, pMove);
+  await addProject({ name: 'tin-keep', path: pKeep });
+  await addProject({ name: 'tin-move', path: pMove });
+  const db = getDb();
+  const kKeep = projectKey(pKeep); const kMove = projectKey(pMove);
+  db.prepare("INSERT INTO project_config (project_key, steps, custom_models, active_workflow_id, extra) VALUES (?, '{}', ?, NULL, '{}') ON CONFLICT(project_key) DO UPDATE SET custom_models = excluded.custom_models")
+    .run(kKeep, JSON.stringify([{ id: 'gemini-4-tin-high', label: 'Mine' }]));
+  const request = JSON.stringify({ overlay: { nodes: { n1: { model: 'gemini-4-tin-high' } } } });
+  const now = new Date().toISOString();
+  const sch = db.prepare('INSERT INTO schedules (id, project_key, request, rule, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
+  sch.run('sch_tinkeep1', kKeep, request, '{}', now, now);
+  sch.run('sch_tinmove1', kMove, request, '{}', now, now);
+  const pre = db.prepare('INSERT INTO run_presets (id, name, setup, scope_kind, scope_ref, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  pre.run('rp_tinkeep00001', 'k', request, 'project', kKeep, now, now);
+  pre.run('rp_tinglobal001', 'g', request, 'global', null, now, now);
+
+  await mergeAgyVariants('gemini-4-tin');
+  const pick = (q, id) => JSON.parse(db.prepare(q).get(id).b).overlay.nodes.n1;
+  const s = 'SELECT request AS b FROM schedules WHERE id = ?'; const p = 'SELECT setup AS b FROM run_presets WHERE id = ?';
+  assert.deepEqual(pick(s, 'sch_tinkeep1'), { model: 'gemini-4-tin-high' }, 'the legacy project\'s schedule keeps its pick');
+  assert.deepEqual(pick(p, 'rp_tinkeep00001'), { model: 'gemini-4-tin-high' }, 'and so does its project preset');
+  assert.deepEqual(pick(s, 'sch_tinmove1'), { model: 'gemini-4-tin', effort: 'high' });
+  assert.deepEqual(pick(p, 'rp_tinglobal001'), { model: 'gemini-4-tin', effort: 'high' }, 'a global preset has no project to keep it');
+});

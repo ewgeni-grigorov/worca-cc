@@ -15,7 +15,8 @@ const byRank = (a, b) => rank(a) - rank(b);
 
 /** The user's own Antigravity entries that stand for one effort of a model, grouped by base id. A group is offered when
  *  it has two or more variants, or one variant whose base entry already exists.
- *  @returns {Array<{base:string, name:string, efforts:string[], variants:Array<{id:string, effort:string}>, baseExists:boolean, uses:number}>} */
+ *  `efforts` are the variants' own; `effortsAfter` what the merged model offers (the base entry's efforts too).
+ *  @returns {Array<{base:string, name:string, efforts:string[], effortsAfter:string[], variants:Array<{id:string, effort:string}>, baseExists:boolean, uses:number, loses:string}>} */
 export function agyVariantGroups() {
   const models = listGlobalModels().filter((m) => m && m.engine === 'gemini');
   const all = listGlobalModels();
@@ -40,12 +41,14 @@ export function agyVariantGroups() {
     if (g.variants.length < 2 && !baseExists) continue;
     if (!uses) uses = modelUses();
     const efforts = [...new Set(g.variants.map((x) => x.effort))].sort(byRank);
+    // What the one model offers once merged: the base entry's own efforts (when it exists) and the variants'.
+    const effortsAfter = [...new Set([...(holder?.efforts || []), ...efforts])].filter((e) => GEMINI_EFFORTS.includes(e)).sort(byRank);
     const loses = [
       ...(g.pricesDiffer ? ['Their prices differ: the first priced entry\'s price is kept.'] : []),
       ...(baseExists ? [] : [`Their labels are replaced by "${g.name || g.base} (AGY)".`]),
     ].join(' ');
     out.push({
-      base: holder ? holder.id : g.base, name: g.name || g.base, efforts, variants: g.variants, baseExists, loses,
+      base: holder ? holder.id : g.base, name: g.name || g.base, efforts, effortsAfter, variants: g.variants, baseExists, loses,
       ...(g.cost ? { cost: g.cost } : {}),
       uses: g.variants.reduce((n, x) => n + (uses[x.id.toLowerCase()]?.length || 0), 0),
     });

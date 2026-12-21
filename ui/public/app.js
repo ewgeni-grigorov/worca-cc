@@ -22854,12 +22854,20 @@ function onModelPanelClick(ev) {
   }
 }
 
+/** "1 job that uses it keeps its effort." / "2 jobs that use them keep their effort." */
+const jobsKeep = (n, obj) => (n === 1 ? `1 job that uses ${obj} keeps its effort.` : `${n} jobs that use ${obj} keep their effort.`);
+
 /** Merge an Antigravity model's effort-variant entries into one (POST /api/models/agy-merge) after a confirmation. */
-async function mergeAgyVariantsFlow({ base, name, count, uses, efforts, loses }) {
+async function mergeAgyVariantsFlow({ base, name, count, variants, baseExists, uses, efforts, loses }) {
   const n = Number(uses) || 0;
+  const k = Number(variants) || Number(count) || 0;
+  // With a base entry the variants merge into it ("Merge 1 effort variant of …"); without one the entries become one model.
+  const what = baseExists
+    ? `Merge ${k === 1 ? '1 effort variant' : `${k} effort variants`} of ${name} into the model "${base}", which then has efforts ${efforts}?`
+    : `Merge ${count} ${name} entries into one model "${base}" with efforts ${efforts}?`;
   const ok = await confirmModal({
     title: 'Merge Antigravity entries',
-    message: `Merge ${count} ${name} entries into one model "${base}" with efforts ${efforts}?${n ? ` ${n} job${n === 1 ? '' : 's'} that use them keep their effort.` : ''}${loses ? ` ${loses}` : ''}`,
+    message: `${what}${n ? ` ${jobsKeep(n, k === 1 && baseExists ? 'it' : 'them')}` : ''}${loses ? ` ${loses}` : ''}`,
     confirmLabel: 'Merge',
   });
   if (!ok) return;

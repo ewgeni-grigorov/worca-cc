@@ -433,6 +433,16 @@ test('an Antigravity merge banner names the model and its count and carries the 
   assert.equal(note.querySelector('.mdl-agy-merge-tx').textContent, 'Gemini Carbon is in the catalogue 3 times, once per effort.');
   const go = note.querySelector('button.mdl-agy-merge-go');
   assert.equal(go.textContent, 'Merge');
-  assert.deepEqual({ ...go.dataset }, { base: 'gemini-4-carbon', name: 'Gemini Carbon', count: '3', uses: '2', efforts: 'low · medium · high', loses: '' });
+  assert.deepEqual({ ...go.dataset }, { base: 'gemini-4-carbon', name: 'Gemini Carbon', count: '3', variants: '3', uses: '2', efforts: 'low · medium · high', loses: '' });
   assert.equal(draw(doc).querySelector('.mdl-agy-merge'), null);
+});
+
+test('an Antigravity merge banner counts an existing base entry and never reads "1 times"', () => {
+  const doc = docOf();
+  const d = { ...plus('models', { id: 'gemini-4-neon-low', label: 'Gemini Neon (Low) (AGY)', engine: 'gemini' }),
+    agyVariants: [{ base: 'gemini-4-neon', name: 'Gemini Neon', efforts: ['low'], effortsAfter: ['low', 'medium'], variants: [{}], baseExists: true, uses: 1 }] };
+  const note = grp(draw(doc, d, view({ fold: { gemini: false } })), 'gemini').querySelector('.mdl-note.mdl-agy-merge');
+  assert.equal(note.querySelector('.mdl-agy-merge-tx').textContent, 'Gemini Neon is in the catalogue 2 times: the model and 1 effort variant.');
+  assert.deepEqual({ ...note.querySelector('button.mdl-agy-merge-go').dataset },
+    { base: 'gemini-4-neon', name: 'Gemini Neon', count: '2', variants: '1', baseExists: '1', uses: '1', efforts: 'low · medium', loses: '' });
 });

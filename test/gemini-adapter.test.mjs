@@ -589,3 +589,13 @@ test('geminiModelsForImport / importGeminiModels / renderGeminiSheet work on mer
     if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
   }
 });
+
+test('a -minimal id is not an effort variant: agy --effort has no minimal, so it stays a fixed-tier model of its own', () => {
+  assert.equal(agyVariantBase('g-minimal', 'G (Minimal)'), null);
+  assert.deepEqual(collapseAgyModels([{ id: 'g-minimal', name: 'G (Minimal)' }, { id: 'g-low', name: 'G (Low)' }, { id: 'g-high', name: 'G (High)' }]), [
+    { id: 'g-minimal', name: 'G (Minimal)', efforts: [], variants: ['g-minimal'] },
+    { id: 'g', name: 'G', efforts: ['low', 'high'], variants: ['g-low', 'g-high'] },
+  ]);
+  assert.equal(geminiEffortFor('g-minimal', 'high'), null, 'its tier is in the id: no --effort');
+  assert.equal(buildGeminiArgs({ model: 'g-minimal', effort: 'high' }).includes('--effort'), false);
+});

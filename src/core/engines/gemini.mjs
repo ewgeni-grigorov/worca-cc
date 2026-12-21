@@ -87,14 +87,17 @@ export function parseAgyModels(stdout) {
 }
 
 const AGY_EFFORT_SUFFIX_RE = /-(?:none|minimal|low|medium|high|xhigh|max)$/i;
-const AGY_EFFORT_LABEL_RE = /\s*\((?:none|minimal|low|medium|high|extra high|max)\)\s*$/i;
+/** A suffix that is one of agy's `--effort` values (GEMINI_EFFORTS: none|low|medium|high|xhigh|max). `-minimal` is not:
+ *  `--effort` has no `minimal`, so a `-minimal` id cannot become its base plus an effort and stays a model of its own. */
+const AGY_VARIANT_SUFFIX_RE = /-(?:none|low|medium|high|xhigh|max)$/i;
+const AGY_EFFORT_LABEL_RE = /\s*\((?:none|low|medium|high|extra high|max)\)\s*$/i;
 
 /** Split an effort-suffixed `agy models` id (`gemini-4-neon-xhigh`, "Gemini Neon (Extra High)") into its base model and
- *  effort; null when the id has no effort suffix. `baseName` is the label without its effort tail (the base id when the
+ *  effort; null when the id has no suffix `--effort` takes (`-minimal` included: see AGY_VARIANT_SUFFIX_RE). `baseName` is the label without its effort tail (the base id when the
  *  label has none). Pure. */
 export function agyVariantBase(id, name) {
   const sid = String(id || '');
-  const m = AGY_EFFORT_SUFFIX_RE.exec(sid);
+  const m = AGY_VARIANT_SUFFIX_RE.exec(sid);
   if (!m) return null;
   const base = sid.slice(0, m.index);
   const label = String(name || '').trim();

@@ -2138,10 +2138,15 @@ function rewritePicksDeep(node, map, depth = 0) {
   return n;
 }
 
-/** Stored JSON columns (not per-project) that carry picks: saved runs, sequence members, presets, workflow graphs. */
+/** Stored JSON columns that carry picks: saved runs, sequence members, presets, workflow graphs. Each row's project key
+ *  (SQL; NULL for a global row: a workflow graph, a global or workspace preset) decides the legacy carve-out, as for
+ *  steps and nodes: a project that keeps the id as its own legacy custom model keeps the picks of its rows. */
 const PICK_JSON_COLUMNS = [
-  ['schedules', 'request'], ['scheduled_runs', 'request'], ['run_sequence_members', 'request'],
-  ['run_presets', 'setup'], ['workflows', 'graph'],
+  { table: 'schedules', col: 'request', project: 'project_key' },
+  { table: 'scheduled_runs', col: 'request', project: 'project_key' },
+  { table: 'run_sequence_members', col: 'request', project: '(SELECT s.project_key FROM run_sequences s WHERE s.id = run_sequence_members.sequence_id)' },
+  { table: 'run_presets', col: 'setup', project: "CASE WHEN scope_kind = 'project' THEN scope_ref END" },
+  { table: 'workflows', col: 'graph', project: 'NULL' },
 ];
 
 /**
@@ -2149,8 +2154,8 @@ const PICK_JSON_COLUMNS = [
  * (the effort too, when it has one): step picks (project_config.steps), a project's own harness picks
  * (project_config.extra.settings stepModels / utilityModels / askModels), workflow node picks and per-role picks
  * (config_workflow_nodes), each project's Away decider (project_config.extra.nightMode), and the stored JSON of saved
- * runs, sequence members, presets and workflow graphs. A project whose legacy customModels carries the id keeps its picks
- * (refsForModelId's carve-out). One transaction; idempotent.
+ * runs, sequence members, presets and workflow graphs. A project whose legacy customModels carries the id keeps its picks,
+ * its saved runs, sequence members and project presets included (refsForModelId's carve-out); a global row has none. One transaction; idempotent.
  * @param {Map<string, {model: string, effort?: string}>} map
  * @returns {{steps:number, nodes:number, deciders:number, settings:number, saved:number}}
  */
@@ -2211,13 +2216,17 @@ export function rewriteProjectModelPicks(map) {
         }
       }
     }
-    for (const [table, col] of PICK_JSON_COLUMNS) {
+    const legacyOf = new Map(rows.map((r) => [r.projectKey, new Set(r.customModels.map((m) => m.id.toLowerCase()))]));
+    for (const { table, col, project } of PICK_JSON_COLUMNS) {
       let found;
-      try { found = prepare(`SELECT rowid AS rid, ${col} AS body FROM ${table}`).all(); } catch { continue; }   // a table an older DB lacks
+      try { found = prepare(`SELECT rowid AS rid, ${col} AS body, ${project} AS pk FROM ${table}`).all(); } catch { continue; }   // a table an older DB lacks
       for (const f of found) {
         if (!mentions(f.body)) continue;
+        const legacy = f.pk ? legacyOf.get(f.pk) : null;
+        const own = legacy && legacy.size ? new Map([...map].filter(([id]) => !legacy.has(id))) : map;
+        if (!own.size) continue;
         const doc = parseJson(f.body, null);
-        const hit = rewritePicksDeep(doc, map);
+        const hit = rewritePicksDeep(doc, own);
         if (!hit) continue;
         prepare(`UPDATE ${table} SET ${col} = ? WHERE rowid = ?`).run(JSON.stringify(doc), f.rid);
         counts.saved += hit;

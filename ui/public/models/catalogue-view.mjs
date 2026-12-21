@@ -99,12 +99,20 @@ function modelRow(doc, r) {
 }
 
 /** div.mdl-note.mdl-agy-merge: one Antigravity model held once per effort, and the Merge that makes it one model. The
- *  click is app.js's (button.mdl-agy-merge-go[data-base], data-count, data-uses, data-name, data-efforts). */
+ *  click is app.js's (button.mdl-agy-merge-go[data-base], data-count, data-variants, data-base-exists, data-uses, data-name, data-efforts, data-loses). */
+/** The banner's line. Without a base entry every entry is one effort; with one, the model itself is counted too. */
+function agyMergeText(m) {
+  if (!m.baseExists) return `${m.name} is in the catalogue ${m.count} times, once per effort.`;
+  const k = m.variants ?? m.count - 1;
+  return `${m.name} is in the catalogue ${m.count} times: the model and ${k === 1 ? '1 effort variant' : `${k} effort variants`}.`;
+}
+
 function agyMergeBanner(doc, m) {
   const note = el(doc, 'div', 'mdl-note mdl-agy-merge');
-  note.append(el(doc, 'span', 'mdl-agy-merge-tx', `${m.name} is in the catalogue ${m.count} times, once per effort.`));
+  note.append(el(doc, 'span', 'mdl-agy-merge-tx', agyMergeText(m)));
   const go = button(doc, 'btn btn-sm mdl-agy-merge-go', 'Merge');
-  Object.assign(go.dataset, { base: m.base, name: m.name, count: String(m.count), uses: String(m.uses), efforts: (m.efforts || []).join(' · '), loses: m.loses || '' });
+  Object.assign(go.dataset, { base: m.base, name: m.name, count: String(m.count), variants: String(m.variants ?? m.count), ...(m.baseExists ? { baseExists: '1' } : {}),
+    uses: String(m.uses), efforts: (m.efforts || []).join(' · '), loses: m.loses || '' });
   note.append(go);
   return note;
 }
