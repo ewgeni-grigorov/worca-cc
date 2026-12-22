@@ -387,6 +387,9 @@ function deniedActionsText(denied) {
   return names.join(', ') || 'a tool';
 }
 
+/** agy's run_command result line for a command that failed (agy 1.5.31: `Command exited with code 1.` first). */
+const AGY_NONZERO_EXIT_RE = /^\s*Command exited with code (?!0\b)-?\d+/;
+
 /** Where to look about the denied actions: a sandbox escape (`unsandboxed`) and a plain command each have their setting. */
 function deniedActionsHint(denied) {
   const actions = new Set(denied.map((d) => str(d?.action)));
@@ -637,7 +640,10 @@ export function createGeminiNormalizer({ model, mcpNames = [], cwd = null, think
           if ((state === 'DONE' || state === 'ERROR' || state === 'CANCELLED' || state === 'FAILED') && !finishedTools.has(id)) {
             finishedTools.add(id);
             const isError = state !== 'DONE' || Boolean(info.error);
-            if (!isError) toolsDone += 1;
+            // A command agy reports as DONE with a non-zero exit did not get its work done (a sandbox that cannot
+            // write returns `Command exited with code 1 … Operation not permitted`, then agy's retry outside it is
+            // denied): it does not count toward "a tool step finished". The run log still shows it as a result.
+            if (!isError && !AGY_NONZERO_EXIT_RE.test(errorTextOf(info.output))) toolsDone += 1;
             const text = isError
               ? (errorTextOf(info.error) || errorTextOf(info.output))
               : (info.output !== undefined ? errorTextOf(info.output) : errorTextOf(info.error));

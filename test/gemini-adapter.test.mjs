@@ -121,6 +121,20 @@ test('createGeminiNormalizer fails a SUCCESS turn whose tools were denied and no
   talky.push(agyDeniedTool(2));
   talky.push({ event: 'result', result: { status: 'SUCCESS', response: "I'll start by listing the files.", denied_actions: [{ action: 'command', display_name: 'Bash' }] } });
   assert.match(talky.finish().error, /no tool step finished/);
+  // A sandbox that cannot write (agy 1.5.31, 2026-12-19): the sandboxed command comes back DONE with a non-zero exit,
+  // then agy's retry outside the sandbox is denied. A failed command is not a finished step.
+  const blocked = createGeminiNormalizer();
+  blocked.push(agyTool(2, 'DONE', { output: 'Command exited with code 1.\n\nCommand output:\ntouch: out/x.txt: Operation not permitted\r\n' }));
+  blocked.push(agyDeniedTool(3));
+  blocked.push({ event: 'result', result: { status: 'SUCCESS', response: 'I could not create the file.', denied_actions: [{ action: 'unsandboxed', display_name: 'Bash' }] } });
+  assert.match(blocked.finish().error, /denied Bash \(unsandboxed\) and no tool step finished.*agyUnsandboxedCommands/);
+});
+
+test('createGeminiNormalizer still shows a command that exited non-zero as a normal result', () => {
+  // Only the denied-turn decision changes: the run log keeps showing it as a finished call with its output.
+  const n = createGeminiNormalizer();
+  const ev = n.push(agyTool(2, 'DONE', { output: 'Command exited with code 2.\n\nCommand output:\nnope' }));
+  assert.equal(ev.find((e) => e.type === 'toolResult').results[0].isError, false);
 });
 
 test('createGeminiNormalizer only warns about denied tools when another tool step finished, with or without text', () => {
@@ -133,7 +147,7 @@ test('createGeminiNormalizer only warns about denied tools when another tool ste
   assert.ok(ev.some((e) => e.type === 'result'));
   assert.equal(quiet.finish().error, null);
   const answered = createGeminiNormalizer();
-  answered.push(agyTool(2, 'DONE', { output: 'ok' }));
+  answered.push(agyTool(2, 'DONE', { output: 'Command exited with code 0.\n\nCommand output:\nok' }));
   assert.ok(answered.push({ event: 'result', result: { status: 'SUCCESS', response: 'Done, but I could not run rm.', denied_actions: [{ action: 'command', display_name: 'Bash' }] } }).some((e) => e.type === 'result' && e.text === 'Done, but I could not run rm.'));
   assert.equal(answered.finish().error, null);
   // No denials, no warning.
