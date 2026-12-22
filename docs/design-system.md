@@ -1178,6 +1178,15 @@ entrance. At 560px and below it fills the screen. The card sets its own width. T
 only inside a confirm is `.btn-danger` solid red. Footer actions and the head Close are 32px `.btn`; inline field
 buttons stay 28px; the card keeps the shared 24px padding (checked by the theme proof's `dialog-sizes`).
 
+Closing a dialog, one way everywhere:
+- **The head closes with an X**, never the word: `.btn.btn-quiet.btn-icon` holding the `x` icon, with `aria-label="Close"`
+  (`.btn-pill` beside it on a `.dlg-sheet`). Escape and a press on the backdrop do the same. The shared `#plugin-modal`
+  shell, the saved Markdown viewer and Connect <engine> carry it in their markup.
+- **A dialog that asks for something has Cancel in the foot**: a form, a picker, a confirm. Cancel comes before the
+  primary on the right; a picker whose rows pick on a click has Cancel alone.
+- **A dialog that only shows something has no Cancel**: the head X is enough. A foot Close (Keyboard shortcuts, branch
+  sync) is that dialog's one action, not a second way out of a form.
+
 Dialog anatomy (`ui/public/dialog-layout.mjs`): a `.viewer-modal` card that can outgrow the window carries `.dlg` and
 three direct children. `.dlg-head` holds the hero, title and subtitle (and head actions such as Close); `.dlg-body` is
 the only scroller; `.dlg-foot` holds the status line and the action row. Head and foot never scroll away, and a 1px
