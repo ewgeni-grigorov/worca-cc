@@ -102,10 +102,9 @@ export function renderArtifactList(artifacts, { doc = globalThis.document, types
  * (Cancel, the shell's own header Close and Escape included, or the caller awaits for ever and the next open stacks a
  * second body), and an error that sits ABOVE whatever is on screen. `setup({ body, done, fail, failed, settled })`
  * wires the body's clicks and returns the function that paints the first screen once the dialog is open.
- * `modal` is app.js's `{ open: pluginModal, close: closePluginModal, onClose }`. `cancel: false` leaves the foot without
- * a Cancel button: the shell's header Close already settles with `null`, so a second way out only repeats it.
+ * `modal` is app.js's `{ open: pluginModal, close: closePluginModal, onClose }`.
  */
-export function openPickerShell({ doc, modal, title, setup, cancel = true }) {
+export function openPickerShell({ doc, modal, title, setup }) {
   return new Promise((resolve) => {
     let settled = false;
     const body = h(doc, 'div', 'apick-body');
@@ -128,7 +127,7 @@ export function openPickerShell({ doc, modal, title, setup, cancel = true }) {
     const failed = (r) => fail((r && r.data && r.data.error) || `HTTP ${r && r.status}`);
     const start = setup({ body, done, fail, failed, isSettled: () => settled });
     if (typeof modal.onClose === 'function') unhook = modal.onClose(() => done(null));
-    modal.open(title, body, cancel ? [['Cancel', 'btn btn-sm', () => done(null)]] : []);
+    modal.open(title, body, [['Cancel', 'btn btn-sm', () => done(null)]]);
     void start();
   });
 }
@@ -201,11 +200,11 @@ export function planRunFilter({ projectKey = '', workspaceId = '' } = {}) {
 
 /**
  * "Browse…" beside a plan's run id: a list of runs, and a click settles with that run's 8-character id (the plan pane's
- * own file list shows the run's files, so there is no artifact step). Resolves `null` on the shell's Close (no Cancel).
+ * own file list shows the run's files, so there is no artifact step). Resolves `null` on Cancel or the shell's Close.
  * `filter(run)` keeps the runs worth offering (planRunFilter).
  */
 export function openRunPicker({ doc = globalThis.document, api, modal, filter } = {}) {
-  return openPickerShell({ doc, modal, title: 'Pick a run', cancel: false, setup: ({ body, done, failed, isSettled }) => {
+  return openPickerShell({ doc, modal, title: 'Pick a run', setup: ({ body, done, failed, isSettled }) => {
     async function showRuns() {
       const r = await api.history();
       if (isSettled()) return;

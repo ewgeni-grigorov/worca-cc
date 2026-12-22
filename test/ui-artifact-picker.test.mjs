@@ -279,7 +279,7 @@ test('planRunFilter keeps ended, same-target runs and drops running and other-pr
   assert.equal(rows.some(planRunFilter({})), false, 'no target, no run');
 });
 
-test('openRunPicker: a run row settles with its id, the filter applies, no Cancel, the shell Close gives null once', async () => {
+test('openRunPicker: a run row settles with its id, the filter applies, Cancel and the shell Close give null once', async () => {
   const modal = fakeModal();
   const picked = openRunPicker({ doc, api: fakeApi(), modal, filter: (r) => r.projectKey === 'worca-0001' });
   await flush();
@@ -293,8 +293,8 @@ test('openRunPicker: a run row settles with its id, the filter applies, no Cance
   const m2 = fakeModal();
   const p2 = openRunPicker({ doc, api: fakeApi(), modal: m2 });
   await flush();
-  assert.deepEqual(m2.shell.actions, [], 'no Cancel: the header Close is the one way out');
-  m2.shell.closeHook();
+  m2.click('Cancel');
+  m2.click('Cancel');
   assert.equal(await p2, null);
   assert.equal(m2.shell.closed, 1, 'settles once');
 
@@ -310,13 +310,13 @@ test('openRunPicker: nothing left after the filter says so; a failed history sho
   const picked = openRunPicker({ doc, api: fakeApi(), modal, filter: () => false });
   await flush();
   assert.match(modal.shell.body.querySelector('.apick-empty').textContent, /No finished runs/);
-  modal.shell.closeHook();
+  modal.click('Cancel');
   assert.equal(await picked, null);
 
   const m2 = fakeModal();
   const p2 = openRunPicker({ doc, modal: m2, api: fakeApi({ history: async () => ({ ok: false, status: 500, data: { error: 'history unavailable' } }) }) });
   await flush();
   assert.equal(m2.shell.body.querySelector('.apick-err').textContent, 'history unavailable');
-  m2.shell.closeHook();
+  m2.click('Cancel');
   assert.equal(await p2, null);
 });
