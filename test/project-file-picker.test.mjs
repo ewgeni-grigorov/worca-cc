@@ -68,6 +68,7 @@ test('the breadcrumb jumps back; the root has no Up row', async () => {
   const modal = fakeModal();
   const picked = openProjectFilePicker({ doc, api: fakeApi(), modal, projectKey: 'worca-0001' });
   await flush();
+  assert.deepEqual(modal.shell.actions, [], 'no Cancel: the header Close is the one way out');
   assert.equal(modal.shell.body.querySelector('.apick-up'), null);
   modal.shell.body.querySelector('.apick-run[data-name="plans"]').click();
   await flush();
@@ -77,7 +78,7 @@ test('the breadcrumb jumps back; the root has no Up row', async () => {
   modal.shell.body.querySelector('.apick-crumb[data-path=""]').click();
   await flush();
   assert.deepEqual(names(modal, '.apick-run'), ['plans', 'src']);
-  modal.click('Cancel');
+  modal.shell.closeHook();
   assert.equal(await picked, null);
 });
 
@@ -96,7 +97,7 @@ test('files that are not .md are shown but cannot be picked', async () => {
   await flush();
   assert.equal(modal.shell.closed, 0, 'still open');
   assert.equal(modal.shell.body.querySelector('.apick-art[data-name="billing-page.md"]').disabled, false);
-  modal.click('Cancel');
+  modal.shell.closeHook();
   assert.equal(await picked, null);
 });
 
@@ -141,7 +142,7 @@ test('a failed listing is shown in place; the shell Close settles null; a late l
   await flush();
   assert.deepEqual(names(m2, '.apick-run'), [], 'src (empty) stays on screen; plans arrived late and was dropped');
   assert.match(m2.shell.body.querySelector('.apick-empty').textContent, /empty/);
-  m2.click('Cancel');
+  m2.shell.closeHook();
   assert.equal(await p2, null);
 });
 

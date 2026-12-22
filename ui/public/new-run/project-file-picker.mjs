@@ -10,13 +10,13 @@ const isMarkdown = (name) => /\.md$/i.test(name);
 const join = (dir, name) => (dir ? `${dir}/${name}` : name);
 
 /**
- * Resolves the picked path, or `null` on Cancel or the shell's own Close. `api.files(projectKey, path)` answers
+ * Resolves the picked path, or `null` on the shell's own Close (no Cancel: it would only repeat Close). `api.files(projectKey, path)` answers
  * `{ ok, status, data: { entries: [{ name, type, size }], truncated } }`. Pass `projectKey` for one project, or
  * `members` (the workspace's project keys) for a workspace.
  */
 export function openProjectFilePicker({ doc = globalThis.document, api, modal, projectKey = '', members = null } = {}) {
   const keys = Array.isArray(members) && members.length ? members : null;
-  return openPickerShell({ doc, modal, title: 'Pick a plan file', setup: ({ body, done, failed, isSettled }) => {
+  return openPickerShell({ doc, modal, title: 'Pick a plan file', cancel: false, setup: ({ body, done, failed, isSettled }) => {
     let member = keys ? keys[0] : projectKey;
     let dir = '';
     let seq = 0;
