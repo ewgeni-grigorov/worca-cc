@@ -149,7 +149,9 @@ On **New run**, pick **Plan** as the task source (Advanced, beside Prompt and Ma
 - **From the project**: the file's path in the project, such as `plans/billing-page.md`, or press **Browse…** beside it
   to walk the project's folders and pick a `.md` file (a workspace asks which member first). **Browse…** is off while
   no project is selected, and it does not open folders that start with a dot, such as `.claude/`; type those paths.
-- **Paste**: the plan itself.
+- **Full text**: the plan itself. Type or paste it, or press **Load from file…** to read a `.md` file from your
+  computer into the box. The run keeps that text: unlike **From the project**, it is a copy, and later edits to the file
+  do not reach it (the browser never tells Worca where a file you load sits).
 
 Under all three, **Request (optional)** is anything to add to the plan, such as what to leave out; it is sent as the
 run's prompt. Start stays off, with the reason under the workflow picker, while the workflow writes its own plan, and
@@ -175,7 +177,7 @@ those.
 
 A run given a plan reruns with it. When its source still reads the same (the same file in the project, or the same
 file of the run that wrote it), the rerun is given that source again. When the source changed or is gone, the form gets
-the copy the earlier run was given, as pasted text, and says so: *The plan's source has changed or is gone: this run
+the copy the earlier run was given, in **Full text**, and says so: *The plan's source has changed or is gone: this run
 gets the copy the earlier run was given.* When the copy is gone too, the form says *The earlier run's plan is gone.
 Choose a plan before you start.* The run's request stays beside the plan, and the copy is not listed among its files.
 

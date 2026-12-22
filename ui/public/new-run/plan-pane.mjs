@@ -4,7 +4,7 @@
 import { RUN_PLAN_ERRORS, RUN_PLAN_MAX_CHARS, RUN_PLAN_PATH_MAX } from '../../../src/shared/plan-input.mjs';
 
 const RUN_ID_RE = /^[0-9a-f]{8}$/;
-const MODES = [['run', 'From a run'], ['file', 'From the project'], ['text', 'Paste']];
+const MODES = [['run', 'From a run'], ['file', 'From the project'], ['text', 'Full text']];
 
 /** A path inside the project, as the server's reader takes it: relative, no `..`, no backslash, no NUL (C1). */
 function projectPathOk(p) {
@@ -84,12 +84,25 @@ export function createPlanPane(doc, { fetchJson, artifactsOf, onListChange, pick
     textContent: 'Browse… skips folders that start with a dot, such as .claude/. Type those paths instead.' });
   filePart.append(labelled('Path in the project', withBrowse(file, browseFile)), fileHint);
 
-  const text = make('textarea', { className: 'textarea', rows: 6 });
+  const text = make('textarea', { className: 'textarea', rows: 6, placeholder: 'Paste the plan, or load a .md file below…' });
   text.dataset.planText = '';
   text.setAttribute('aria-label', 'The plan');
+  // Load from file…: the Markdown source's own row (`.file` with a `.pick` button and a `.state` note). The native picker
+  // reads a local file into the box; the browser never says where it sits, so this is the plan's text, a copy, not a
+  // link to the file ("From the project" is the link).
+  const LOAD_IDLE = 'The run keeps a copy of the text.';
+  const loadInput = make('input', { type: 'file', accept: '.md,.markdown,.txt,text/markdown,text/plain', hidden: true });
+  loadInput.dataset.planLoadInput = '';
+  const loadBtn = make('button', { type: 'button', className: 'btn btn-sm pick', textContent: 'Load from file…' });
+  loadBtn.dataset.planLoad = '';
+  const loadState = make('span', { className: 'state hint', textContent: LOAD_IDLE });
+  loadState.dataset.planLoadState = '';
+  const loadRow = make('div', { className: 'file' });
+  loadRow.style.marginTop = '11px';
+  loadRow.append(loadBtn, loadState, loadInput);
   const textPart = make('div', { className: 'plan-part', hidden: true });
   textPart.dataset.planPart = 'text';
-  textPart.append(text);
+  textPart.append(text, loadRow);
 
   const request = make('textarea', { className: 'textarea', rows: 2, placeholder: 'Anything to add to the plan, such as what to leave out' });
   request.dataset.planRequest = '';
@@ -185,6 +198,18 @@ export function createPlanPane(doc, { fetchJson, artifactsOf, onListChange, pick
       browseFile.title = can ? 'Walk the project\'s folders' : 'Pick a project first. A run without one takes a plan only as text.';
     }
   }
+  loadBtn.addEventListener('click', () => { loadInput.value = ''; loadInput.click(); });
+  loadInput.addEventListener('change', async () => {
+    const f = loadInput.files && loadInput.files[0];
+    if (!f) return;
+    // A file far over the limit is refused before it is read (a character is at most 4 bytes of UTF-8).
+    if (Number(f.size) > RUN_PLAN_MAX_CHARS * 4) { loadState.textContent = RUN_PLAN_ERRORS.tooBig; return; }
+    let body;
+    try { body = await f.text(); } catch { loadState.textContent = `"${f.name}" could not be read.`; return; }
+    text.value = body;   // over the limit in characters, error() says so like a paste would
+    loadState.textContent = `${f.name} loaded`;
+    fire(text);
+  });
   if (browseRun) browseRun.addEventListener('click', () => void browse(pickRun, runId));
   if (browseFile) browseFile.addEventListener('click', () => void browse(pickProjectFile, file));
   // The project can change while the pane sits there: re-ask before a hand gets to the button.
@@ -225,6 +250,7 @@ export function createPlanPane(doc, { fetchJson, artifactsOf, onListChange, pick
     listNote.hidden = true;
     file.value = '';
     text.value = '';
+    loadState.textContent = LOAD_IDLE;
     const p = plan && typeof plan === 'object' ? plan : null;
     if (p && p.artifact && typeof p.artifact === 'object') {
       setMode('run');
