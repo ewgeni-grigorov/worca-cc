@@ -40,7 +40,7 @@ function fakeModal() {
     click(label) { shell.actions.find(([l]) => l === label)[2](); },
   };
 }
-const names = (modal, sel) => [...modal.shell.body.querySelectorAll(sel)].filter((b) => !b.classList.contains('apick-up')).map((b) => b.dataset.name);
+const names = (modal, sel) => [...modal.shell.body.querySelectorAll(sel)].filter((b) => !b.classList.contains('is-up')).map((b) => b.dataset.name);
 
 test('walks into a folder, goes up, and picks a .md file by its path in the project', async () => {
   const modal = fakeModal();
@@ -48,18 +48,18 @@ test('walks into a folder, goes up, and picks a .md file by its path in the proj
   const picked = openProjectFilePicker({ doc, api, modal, projectKey: 'worca-0001' });
   await flush();
   assert.equal(modal.shell.title, 'Pick a plan file');
-  assert.deepEqual(names(modal, '.apick-run'), ['plans', 'src']);
-  modal.shell.body.querySelector('.apick-run[data-name="plans"]').click();
+  assert.deepEqual(names(modal, '.row-btn-file[data-kind="dir"]'), ['plans', 'src']);
+  modal.shell.body.querySelector('.row-btn-file[data-kind="dir"][data-name="plans"]').click();
   await flush();
   assert.deepEqual(api.calls.at(-1), ['worca-0001', 'plans']);
-  assert.deepEqual(names(modal, '.apick-run'), ['later']);
-  modal.shell.body.querySelector('.apick-run[data-name="later"]').click();
+  assert.deepEqual(names(modal, '.row-btn-file[data-kind="dir"]'), ['later']);
+  modal.shell.body.querySelector('.row-btn-file[data-kind="dir"][data-name="later"]').click();
   await flush();
-  assert.deepEqual(names(modal, '.apick-art'), ['x.MD']);
-  modal.shell.body.querySelector('.apick-up').click();   // plans/later → plans
+  assert.deepEqual(names(modal, '.row-btn-file[data-kind="file"]'), ['x.MD']);
+  modal.shell.body.querySelector('.row-btn-file[data-kind="up"]').click();   // plans/later → plans
   await flush();
   assert.deepEqual(api.calls.at(-1), ['worca-0001', 'plans']);
-  modal.shell.body.querySelector('.apick-art[data-name="billing-page.md"]').click();
+  modal.shell.body.querySelector('.row-btn-file[data-kind="file"][data-name="billing-page.md"]').click();
   assert.equal(await picked, 'plans/billing-page.md');
   assert.equal(modal.shell.closed, 1);
 });
@@ -68,15 +68,15 @@ test('the breadcrumb jumps back; the root has no Up row', async () => {
   const modal = fakeModal();
   const picked = openProjectFilePicker({ doc, api: fakeApi(), modal, projectKey: 'worca-0001' });
   await flush();
-  assert.equal(modal.shell.body.querySelector('.apick-up'), null);
-  modal.shell.body.querySelector('.apick-run[data-name="plans"]').click();
+  assert.equal(modal.shell.body.querySelector('.row-btn-file[data-kind="up"]'), null);
+  modal.shell.body.querySelector('.row-btn-file[data-kind="dir"][data-name="plans"]').click();
   await flush();
-  modal.shell.body.querySelector('.apick-run[data-name="later"]').click();
+  modal.shell.body.querySelector('.row-btn-file[data-kind="dir"][data-name="later"]').click();
   await flush();
   assert.equal(modal.shell.body.querySelector('.apick-crumbs').textContent.includes('later'), true);
-  modal.shell.body.querySelector('.apick-crumb[data-path=""]').click();
+  modal.shell.body.querySelector('.crumb[data-path=""]').click();
   await flush();
-  assert.deepEqual(names(modal, '.apick-run'), ['plans', 'src']);
+  assert.deepEqual(names(modal, '.row-btn-file[data-kind="dir"]'), ['plans', 'src']);
   modal.click('Cancel');
   assert.equal(await picked, null);
 });
@@ -85,17 +85,17 @@ test('files that are not .md are shown but cannot be picked', async () => {
   const modal = fakeModal();
   const picked = openProjectFilePicker({ doc, api: fakeApi(), modal, projectKey: 'worca-0001' });
   await flush();
-  modal.shell.body.querySelector('.apick-run[data-name="plans"]').click();
+  modal.shell.body.querySelector('.row-btn-file[data-kind="dir"][data-name="plans"]').click();
   await flush();
   for (const n of ['plan.json', 'ln']) {
-    const row = modal.shell.body.querySelector(`.apick-art[data-name="${n}"]`);
+    const row = modal.shell.body.querySelector(`.row-btn-file[data-kind="file"][data-name="${n}"]`);
     assert.ok(row, `${n} is listed`);
     assert.equal(row.disabled, true);
     row.click();
   }
   await flush();
   assert.equal(modal.shell.closed, 0, 'still open');
-  assert.equal(modal.shell.body.querySelector('.apick-art[data-name="billing-page.md"]').disabled, false);
+  assert.equal(modal.shell.body.querySelector('.row-btn-file[data-kind="file"][data-name="billing-page.md"]').disabled, false);
   modal.click('Cancel');
   assert.equal(await picked, null);
 });
@@ -112,7 +112,7 @@ test('a workspace shows its members first, and a pick is "<projectKey>:<path>"',
   await flush();
   assert.deepEqual(api.calls.at(-1), ['worca-0002', '']);
   assert.equal(seg.querySelector('button[data-member="worca-0002"]').classList.contains('on'), true);
-  modal.shell.body.querySelector('.apick-art[data-name="notes.md"]').click();
+  modal.shell.body.querySelector('.row-btn-file[data-kind="file"][data-name="notes.md"]').click();
   assert.equal(await picked, 'worca-0002:notes.md');
 });
 
@@ -133,14 +133,14 @@ test('a failed listing is shown in place; the shell Close settles null; a late l
   const m2 = fakeModal();
   const p2 = openProjectFilePicker({ doc, api, modal: m2, projectKey: 'worca-0001' });
   await flush();
-  m2.shell.body.querySelector('.apick-run[data-name="plans"]').click();
+  m2.shell.body.querySelector('.row-btn-file[data-kind="dir"][data-name="plans"]').click();
   await flush();
-  m2.shell.body.querySelector('.apick-run[data-name="src"]').click();
+  m2.shell.body.querySelector('.row-btn-file[data-kind="dir"][data-name="src"]').click();
   await flush();
   gates.plans();
   await flush();
-  assert.deepEqual(names(m2, '.apick-run'), [], 'src (empty) stays on screen; plans arrived late and was dropped');
-  assert.match(m2.shell.body.querySelector('.apick-empty').textContent, /empty/);
+  assert.deepEqual(names(m2, '.row-btn-file[data-kind="dir"]'), [], 'src (empty) stays on screen; plans arrived late and was dropped');
+  assert.match(m2.shell.body.querySelector('.hint').textContent, /empty/);
   m2.click('Cancel');
   assert.equal(await p2, null);
 });
@@ -159,7 +159,7 @@ test('a pick during a member switch is resolved against the member that is paint
   await flush();
   modal.shell.body.querySelector('button[data-member="worca-0002"]').click();   // B's listing is pending
   await flush();
-  modal.shell.body.querySelector('.apick-art[data-name="plan.md"]').click();    // A's row, still on screen
+  modal.shell.body.querySelector('.row-btn-file[data-kind="file"][data-name="plan.md"]').click();    // A's row, still on screen
   assert.equal(await picked, 'worca-0001:plan.md');
   gates.b();
 });
@@ -176,8 +176,8 @@ test('after a failed member listing, picks and folder clicks still use the membe
   await flush();
   assert.equal(modal.shell.body.querySelector('.apick-err').textContent, 'boom');
   assert.equal(modal.shell.body.querySelector('button[data-member="worca-0001"]').classList.contains('on'), true);
-  modal.shell.body.querySelector('.apick-run[data-name="plans"]').click();
+  modal.shell.body.querySelector('.row-btn-file[data-kind="dir"][data-name="plans"]').click();
   await flush();
-  modal.shell.body.querySelector('.apick-art[data-name="billing-page.md"]').click();
+  modal.shell.body.querySelector('.row-btn-file[data-kind="file"][data-name="billing-page.md"]').click();
   assert.equal(await picked, 'worca-0001:plans/billing-page.md');
 });

@@ -7407,7 +7407,7 @@ const planPane = createPlanPane(document, {
     const keys = planBrowseKeys();
     if (!keys.length) return null;
     return openProjectFilePicker({ doc: document, api: planPickerApi, modal: planPickerModal,
-      ...(state.runTarget === 'workspace' ? { members: keys } : { projectKey: keys[0] }) });
+      ...(state.runTarget === 'workspace' ? { members: keys } : { projectKey: keys[0], projectName: selectedProjectName() }) });
   },
   canBrowseFile: () => planBrowseKeys().length > 0,
 });

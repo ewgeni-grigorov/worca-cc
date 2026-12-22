@@ -1,20 +1,25 @@
 // ui/public/new-run/project-file-picker.mjs — New run › Plan › From the project › Browse…: a small folder browser that
-// settles with the path of a .md file in the project. It reads GET /api/tools/files (the Files tab's route), which
-// already keeps every path inside the project, so no server code is new. Folders open, .md files pick, every other
-// entry is shown but cannot be picked. A workspace names its member first; its pick is "<projectKey>:<path>", the form
-// the server takes (docs/runs.md "Build from a plan"). The rows are the run picker's own classes.
+// settles with the path of a plan file (.md, .markdown, .txt) in the project. It reads GET /api/tools/files (the Files tab's route), which
+// already keeps every path inside the project, so no server code is new. Folders (and links to folders) open, plan files
+// pick, every other entry is shown but cannot be picked. A workspace names its member first; its pick is
+// "<projectKey>:<path>", the form the server takes (docs/runs.md "Build from a plan"). It looks like the Files tab: the
+// library's breadcrumb and file rows.
 import { h } from '../script-forms.mjs';
 import { openPickerShell } from '../artifact-picker.mjs';
+import { paintFolderCrumbs } from '../breadcrumbs.mjs';
+import { icon } from '../icons.mjs';
+import { fmtSize } from '../file-size.mjs';
+import { PLAN_FILE_TYPES_TEXT, isPlanFileName } from '../../../src/shared/plan-input.mjs';
 
-const isMarkdown = (name) => /\.md$/i.test(name);
 const join = (dir, name) => (dir ? `${dir}/${name}` : name);
 
 /**
  * Resolves the picked path, or `null` on Cancel or the shell's own Close. `api.files(projectKey, path)` answers
  * `{ ok, status, data: { entries: [{ name, type, size }], truncated } }`. Pass `projectKey` for one project, or
- * `members` (the workspace's project keys) for a workspace.
+ * `members` (the workspace's project keys) for a workspace. `projectName` labels the breadcrumb's first step (a
+ * workspace's is the member's key); the breadcrumb is the library's (breadcrumbs.mjs), the Files tab's own.
  */
-export function openProjectFilePicker({ doc = globalThis.document, api, modal, projectKey = '', members = null } = {}) {
+export function openProjectFilePicker({ doc = globalThis.document, api, modal, projectKey = '', projectName = '', members = null } = {}) {
   const keys = Array.isArray(members) && members.length ? members : null;
   return openPickerShell({ doc, modal, title: 'Pick a plan file', setup: ({ body, done, failed, isSettled }) => {
     let member = keys ? keys[0] : projectKey;
@@ -32,9 +37,9 @@ export function openProjectFilePicker({ doc = globalThis.document, api, modal, p
         seg.appendChild(b);
       }
     }
-    const crumbs = h(doc, 'nav', 'apick-crumbs');
+    const crumbs = h(doc, 'nav', 'crumbs apick-crumbs');
     crumbs.setAttribute('aria-label', 'Folder');
-    const list = h(doc, 'div', 'apick');
+    const list = h(doc, 'div', 'plan-file-list');
     body.append(...(seg ? [seg] : []), crumbs, list);
 
     function paintSeg() {
@@ -47,47 +52,49 @@ export function openProjectFilePicker({ doc = globalThis.document, api, modal, p
     }
 
     function paintCrumbs() {
-      crumbs.replaceChildren();
-      const parts = dir ? dir.split('/') : [];
-      const add = (label, path) => {
-        const b = h(doc, 'button', 'btn btn-sm apick-crumb', label);
-        b.type = 'button';
-        b.dataset.path = path;
-        b.disabled = path === dir;
-        crumbs.appendChild(b);
-      };
-      add(keys ? member : 'Project', '');
-      parts.forEach((seg1, i) => add(seg1, parts.slice(0, i + 1).join('/')));
+      paintFolderCrumbs(crumbs, { root: keys ? member : (projectName || projectKey || 'Project'), path: dir, go: (rel) => void go(rel) });
     }
 
-    function row(cls, name, kind, { disabled = false } = {}) {
-      const r = h(doc, 'button', cls);
+    // The rows are the Files tab's: the library's file row (docs/design-system.md › Row button), a folder or file icon,
+    // the name, the size. A link is followed like there: to a folder it opens. The run reads a plan only from a plain
+    // file (run-plan.mjs readProjectPlan lstat), so a link to a file, like a file of another type, shows but does not pick.
+    function row(kind, name, { size = null, disabled = false, why = '' } = {}) {
+      const r = h(doc, 'button', `row-btn row-btn-file is-${kind}`);
       r.type = 'button';
+      r.dataset.kind = kind;
       r.dataset.name = name;
       r.disabled = disabled;
-      // A row that cannot be picked reads as a hint (the library's muted text), not as a link.
-      r.append(h(doc, 'span', `${cls === 'apick-run' ? 'apick-run-title' : 'apick-art-name'}${disabled ? ' hint' : ''}`, name),
-        ...(kind ? [h(doc, 'span', 'apick-run-meta', kind)] : []));
+      if (why) r.title = why;
+      r.append(icon(doc, kind === 'dir' ? 'folder' : 'file', 14), h(doc, 'span', 'row-btn-name', name));
+      if (Number.isFinite(size)) r.append(h(doc, 'span', 'row-btn-meta', fmtSize(size)));
       return r;
     }
 
     function paintList(entries, truncated) {
       list.replaceChildren();
       if (dir) {
-        const up = h(doc, 'button', 'apick-run apick-up');
+        // "Up one folder", as the Files tab names it; the breadcrumb above goes further up.
+        const up = h(doc, 'button', 'row-btn row-btn-file is-up');
         up.type = 'button';
-        up.append(h(doc, 'span', 'apick-run-title', '↑ Up'));
+        up.dataset.kind = 'up';
+        up.append(icon(doc, 'arrow-up', 14), h(doc, 'span', 'row-btn-name', 'Up one folder'));
         list.appendChild(up);
       }
-      const rows = Array.isArray(entries) ? entries : [];
+      const rows = Array.isArray(entries) ? entries.filter((e) => e && typeof e.name === 'string') : [];
       for (const e of rows) {
-        if (!e || typeof e.name !== 'string') continue;
-        if (e.type === 'dir') list.appendChild(row('apick-run', e.name, 'folder'));
-        else if (e.type === 'file') list.appendChild(row('apick-art', e.name, isMarkdown(e.name) ? '' : 'not a .md file', { disabled: !isMarkdown(e.name) }));
-        else list.appendChild(row('apick-art', e.name, 'not a .md file', { disabled: true }));
+        const isDir = e.type === 'dir' || (e.type === 'link' && e.target === 'dir');
+        if (isDir) { list.appendChild(row('dir', e.name)); continue; }
+        if (e.type === 'file') {
+          const ok = isPlanFileName(e.name);
+          list.appendChild(row('file', e.name, { size: e.size, disabled: !ok, why: ok ? '' : PLAN_FILE_TYPES_TEXT }));
+          continue;
+        }
+        const why = e.type === 'link' && e.target === 'file' ? 'A link to a file: the run reads the plan only from a plain file. Pick the file it leads to.'
+          : e.type === 'link' ? 'This link leads outside the folder.' : 'Not a file or folder.';
+        list.appendChild(row('file', e.name, { disabled: true, why }));
       }
-      if (!rows.length) list.appendChild(h(doc, 'div', 'apick-empty', 'This folder is empty.'));
-      if (truncated) list.appendChild(h(doc, 'div', 'apick-empty', 'Only the first entries are shown. Type the path instead.'));
+      if (!rows.length) list.appendChild(h(doc, 'p', 'hint', 'This folder is empty.'));
+      if (truncated) list.appendChild(h(doc, 'p', 'hint', `Showing the first ${rows.length} entries. Type the path instead.`));
     }
 
     // Every move bumps `seq`: a folder that answers after a newer click is dropped, not painted over it. `member` and
@@ -112,13 +119,11 @@ export function openProjectFilePicker({ doc = globalThis.document, api, modal, p
       if (!t.closest) return;
       const m = t.closest('[data-member]');
       if (m) { void go('', m.dataset.member); return; }
-      const crumb = t.closest('.apick-crumb');
-      if (crumb) { void go(crumb.dataset.path); return; }
-      if (t.closest('.apick-up')) { void go(dir.split('/').slice(0, -1).join('/')); return; }
-      const folder = t.closest('.apick-run');
-      if (folder) { void go(join(dir, folder.dataset.name)); return; }
-      const file = t.closest('.apick-art');
-      if (file && !file.disabled) done(keys ? `${member}:${join(dir, file.dataset.name)}` : join(dir, file.dataset.name));
+      const r = t.closest('.row-btn-file');
+      if (!r || r.disabled) return;
+      if (r.dataset.kind === 'up') { void go(dir.split('/').slice(0, -1).join('/')); return; }
+      if (r.dataset.kind === 'dir') { void go(join(dir, r.dataset.name)); return; }
+      done(keys ? `${member}:${join(dir, r.dataset.name)}` : join(dir, r.dataset.name));
     });
     return () => go('');
   } });

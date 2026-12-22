@@ -1,7 +1,7 @@
 // ui/public/new-run/plan-pane.mjs — New run's Plan source (plan 03 C11, docs/runs.md "Build from a plan"): where the
 // plan is (a file another run left, a file in the project, or the text pasted) and the request that goes beside it.
 // The form owns the source switch, the workflow check and the submit; this pane only reads and checks what is typed.
-import { RUN_PLAN_ERRORS, RUN_PLAN_MAX_CHARS, RUN_PLAN_PATH_MAX } from '../../../src/shared/plan-input.mjs';
+import { PLAN_FILE_ACCEPT, RUN_PLAN_ERRORS, RUN_PLAN_MAX_CHARS, RUN_PLAN_PATH_MAX } from '../../../src/shared/plan-input.mjs';
 
 const RUN_ID_RE = /^[0-9a-f]{8}$/;
 const MODES = [['run', 'From a run'], ['file', 'From the project'], ['text', 'Full text']];
@@ -91,7 +91,7 @@ export function createPlanPane(doc, { fetchJson, artifactsOf, onListChange, pick
   // reads a local file into the box; the browser never says where it sits, so this is the plan's text, a copy, not a
   // link to the file ("From the project" is the link).
   const LOAD_IDLE = 'The run keeps a copy of the text.';
-  const loadInput = make('input', { type: 'file', accept: '.md,.markdown,.txt,text/markdown,text/plain', hidden: true });
+  const loadInput = make('input', { type: 'file', accept: PLAN_FILE_ACCEPT, hidden: true });
   loadInput.dataset.planLoadInput = '';
   const loadBtn = make('button', { type: 'button', className: 'btn btn-sm pick', textContent: 'Load from file…' });
   loadBtn.dataset.planLoad = '';
