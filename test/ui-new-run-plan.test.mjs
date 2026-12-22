@@ -85,7 +85,7 @@ test('Browse… for the project file can be switched off (no project) and a thro
 test('the pane gives each of the three forms, and the request apart', async () => {
   const { pane, q, mode, type } = makePane();
   // Its parts, as C11 names them.
-  assert.deepEqual([...pane.el.querySelectorAll('[data-plan-src]')].map((b) => b.textContent), ['From a run', 'From the project', 'Paste']);
+  assert.deepEqual([...pane.el.querySelectorAll('[data-plan-src]')].map((b) => b.textContent), ['From a run', 'From the project', 'Full text']);
   assert.equal(q('[data-plan-file]').placeholder, 'plans/billing-page.md');
   assert.equal(q('[data-plan-request]').placeholder, 'Anything to add to the plan, such as what to leave out');
   assert.match(pane.el.textContent, /Request \(optional\)/);
@@ -110,7 +110,7 @@ test('the pane gives each of the three forms, and the request apart', async () =
   assert.deepEqual(pane.value(), { file: 'plans/billing-page.md' });
   assert.equal(q('[data-plan-src="file"]').getAttribute('aria-pressed'), 'true');
 
-  // Paste: the text itself.
+  // Full text: the text itself.
   mode('text');
   type('[data-plan-text]', '# Billing page\nBuild it.');
   assert.deepEqual(pane.value(), { text: '# Billing page\nBuild it.' });
