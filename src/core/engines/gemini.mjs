@@ -20,7 +20,7 @@
 // - `--add-dir <dir>` adds extra workspace directories (repeatable).
 // - `--model <id>` selects the model and `--effort <level>` selects reasoning effort (none|low|medium|high|xhigh|max).
 // - `agy models` lists available `<id>  <Display Label>` models for the signed-in account.
-import { closeSync, fstatSync, mkdirSync, openSync, readSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, constants as fsc, fstatSync, mkdirSync, openSync, readSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, isAbsolute } from 'node:path';
 import { worcaHome } from '../projects.mjs';
@@ -43,7 +43,7 @@ import {
 } from './gemini-family.mjs';
 import { noteGeminiModel, fetchGeminiQuota } from '../gemini-quota.mjs';
 import { recordUsageReading } from '../usage-limits.mjs';
-import { agyAllowCommandsSetting } from '../settings.mjs';
+import { agyAllowCommandsSetting, agyUnsandboxedCommandsSetting } from '../settings.mjs';
 
 /** Read at call time (not import time), so a test or server child can override it after import (cli-specs.mjs agyBinOf). */
 export const geminiDefaultBin = () => agyBinOf(process.env);
@@ -266,9 +266,10 @@ export function unenforcedRules(permissionRules) { return geminiRulePlan(permiss
 export function partialRules(permissionRules) { return geminiRulePlan(permissionRules).partial; }
 
 /**
- * The commands an AGY agent may run without asking when the account's admin policy overrides
+ * The commands an AGY agent may run in the sandbox without asking when the account's admin policy overrides
  * `--dangerously-skip-permissions` (Terminal command auto execution = "Proceed in sandbox"): headless agy cannot ask,
- * so anything not allowed here is denied. settings.agyAllowCommands replaces this list. Each entry is a command
+ * so anything not allowed here is denied. None of them may leave the sandbox unless also listed in
+ * settings.agyUnsandboxedCommands. settings.agyAllowCommands replaces this list. Each entry is a command
  * prefix (agy matches the start of the command; each part of `a && b` must be allowed). Wrappers that run another
  * program (env, sh, bash, xargs, sudo) are left out on purpose: one rule for them would let any program through.
  */
@@ -279,29 +280,38 @@ export const AGY_DEFAULT_ALLOW_COMMANDS = Object.freeze([
   'git', 'node', 'npm', 'npx', 'pnpm', 'yarn', 'make', 'python3', 'python', 'pytest',
 ]);
 
+/** A rule target agy's `action(target)` syntax cannot hold exactly: parentheses, a line break, or glob characters
+ *  (`command(*)` / `unsandboxed(*)` deny everything on agy 1.5.31). */
+const AGY_UNHOLDABLE_TARGET_RE = /[()\n\r*?[\]{}]/;
+
 /**
  * AGY `permissions.allow` rules (verified live on agy 1.5.31 under a "Proceed in sandbox" admin policy, where the
  * sandbox starts but cannot write, not even in the workspace):
  * - `write_file(<dir>)` lets agy's file tools write anywhere inside cwd and each writable dir;
- * - `command(x)` runs `x` in the sandbox without asking; `unsandboxed(x)` lets agy retry it outside the sandbox
- *   when the sandbox blocks it (what makes writes and builds succeed).
- * `command(*)` / `unsandboxed(*)` deny everything on agy, so wildcards are dropped, as are entries agy's rule syntax
- * cannot hold (parentheses). A deny rule still wins over a broader allow rule (verified: deny `command(git status)`
- * holds next to allow `command(git)`). Without the admin policy `--dangerously-skip-permissions` approves everything
- * anyway, so these rules change nothing there.
- * @returns {string[]}
+ * - `command(x)` runs `x` in the sandbox without asking: every entry of `commands`;
+ * - `unsandboxed(x)` lets agy retry `x` outside the sandbox when the sandbox blocks it: only the `unsandboxed` entries,
+ *   which someone listed on purpose (settings.agyUnsandboxedCommands; each also gets `command(x)`). Nothing leaves
+ *   the sandbox by default, since `node`, `python3`, `npx` or `find -exec` there could run anything.
+ * A path or command agy cannot hold exactly (AGY_UNHOLDABLE_TARGET_RE) is left out and returned in `dropped`, so the
+ * caller can say so. A deny rule still wins over a broader allow rule (verified: deny `command(git status)` holds next
+ * to allow `command(git)`). Antigravity applies `unsandboxed` rules on business and enterprise accounts only.
+ * @returns {{allow: string[], dropped: string[]}}
  */
-export function agyAllowRules({ cwd, writableDirs = [], commands = AGY_DEFAULT_ALLOW_COMMANDS } = {}) {
-  const out = [];
-  const add = (r) => { if (!out.includes(r)) out.push(r); };
-  for (const d of [cwd, ...writableDirs]) if (typeof d === 'string' && d) add(`write_file(${d})`);
-  for (const raw of commands || []) {
-    const c = typeof raw === 'string' ? raw.trim() : '';
-    if (!c || AGY_GLOB_RE.test(c) || /[()]/.test(c)) continue;
-    add(`command(${c})`);
-    add(`unsandboxed(${c})`);
-  }
-  return out;
+export function agyAllowRules({ cwd, writableDirs = [], commands = AGY_DEFAULT_ALLOW_COMMANDS, unsandboxed = [] } = {}) {
+  const allow = [];
+  const dropped = [];
+  const put = (list, r) => { if (!list.includes(r)) list.push(r); };
+  // `actions` share one target: all go in, or none do and the last (the widest, e.g. `unsandboxed`) is reported.
+  const rules = (actions, raw) => {
+    const t = typeof raw === 'string' ? raw.trim() : '';
+    if (!t) return;
+    if (AGY_UNHOLDABLE_TARGET_RE.test(t)) { put(dropped, `${actions.at(-1)}(${t})`); return; }
+    for (const a of actions) put(allow, `${a}(${t})`);
+  };
+  for (const d of [cwd, ...writableDirs]) rules(['write_file'], d);
+  for (const c of commands || []) rules(['command'], c);
+  for (const c of unsandboxed || []) rules(['command', 'unsandboxed'], c);
+  return { allow, dropped };
 }
 
 /** Build the session-only `--settings` JSON object for AGY deny (and allow) rules. */
@@ -347,8 +357,12 @@ export function createAgyThinkingReader({ home = homedir() } = {}) {
     if (!s.thinking.has(stepIndex)) {
       let fd;
       try {
-        fd = openSync(agyTranscriptPath(cid, home), 'r');
-        const size = fstatSync(fd).size;
+        // Non-blocking and link-refusing (as session-trace.mjs): a FIFO at the path would block a plain open forever,
+        // and the server with it; a symlink could point anywhere. Only a regular file is read.
+        fd = openSync(agyTranscriptPath(cid, home), fsc.O_RDONLY | (fsc.O_NOFOLLOW ?? 0) | (fsc.O_NONBLOCK ?? 0));
+        const st = fstatSync(fd);
+        if (!st.isFile()) return '';
+        const size = st.size;
         if (size > s.offset) {
           const bytes = Buffer.alloc(size - s.offset);
           const got = readSync(fd, bytes, 0, bytes.length, s.offset);
@@ -371,6 +385,16 @@ function deniedActionsText(denied) {
     if (n && !names.includes(n)) names.push(n);
   }
   return names.join(', ') || 'a tool';
+}
+
+/** Where to look about the denied actions: a sandbox escape (`unsandboxed`) and a plain command each have their setting. */
+function deniedActionsHint(denied) {
+  const actions = new Set(denied.map((d) => str(d?.action)));
+  const where = [
+    ...(actions.has('unsandboxed') ? ['list the commands that may run outside the sandbox in the agyUnsandboxedCommands setting'] : []),
+    ...(actions.has('command') || !actions.has('unsandboxed') ? ['list the commands agents need in the agyAllowCommands setting'] : []),
+  ];
+  return `headless agy cannot ask for approval; if your organisation enforces "Proceed in sandbox", ${where.join(', and ')}`;
 }
 
 // ── MCP servers ──────────────────────────────────────────────────────────────
@@ -530,6 +554,8 @@ export function createGeminiNormalizer({ model, mcpNames = [], cwd = null, think
   const texts = [];
   const startedTools = new Set();
   const finishedTools = new Set();
+  // Tool steps that finished without an error: whether a turn with denied tools still got something done.
+  let toolsDone = 0;
   // thinkingOf(conversationId, stepIndex): the model step's thinking, read when stream-json reports it DONE.
   const thoughtSteps = new Set();
   let conversationId = null;
@@ -611,6 +637,7 @@ export function createGeminiNormalizer({ model, mcpNames = [], cwd = null, think
           if ((state === 'DONE' || state === 'ERROR' || state === 'CANCELLED' || state === 'FAILED') && !finishedTools.has(id)) {
             finishedTools.add(id);
             const isError = state !== 'DONE' || Boolean(info.error);
+            if (!isError) toolsDone += 1;
             const text = isError
               ? (errorTextOf(info.error) || errorTextOf(info.output))
               : (info.output !== undefined ? errorTextOf(info.output) : errorTextOf(info.error));
@@ -637,14 +664,16 @@ export function createGeminiNormalizer({ model, mcpNames = [], cwd = null, think
           done.push({ type: 'text', text: r.response, parentId: null, from: 'assistant', blocks: [r.response] });
         }
         // agy lists here the tools it soft-denied because headless mode cannot ask (an admin "Proceed in sandbox"
-        // policy overrides --dangerously-skip-permissions); a deny-rule hit is not listed. A turn that got nothing
-        // done that way still exits 0 with status SUCCESS: fail it, or the run reads as a clean success with no changes.
+        // policy overrides --dangerously-skip-permissions); a deny-rule hit is not listed. Such a turn still exits 0
+        // with status SUCCESS. Decided from the tool steps, not the text: none finished → fail (else the run reads as
+        // a clean success with no changes, even after "I'll start by listing the files"); one finished → keep the
+        // turn and its changes, and warn.
         const denied = Array.isArray(r.denied_actions) ? r.denied_actions : [];
         if (denied.length) {
           const what = `Antigravity (AGY) denied ${deniedActionsText(denied)}`;
-          const hint = 'headless agy cannot ask for approval; if your organisation enforces "Proceed in sandbox", list the commands agents need in the agyAllowCommands setting';
-          if (!texts.join('').trim()) {
-            failed = `${what} and produced no output: ${hint}`;
+          const hint = deniedActionsHint(denied);
+          if (!toolsDone) {
+            failed = `${what} and no tool step finished: ${hint}`;
             return done;
           }
           done.push({ type: 'stderr', stream: 'err', text: `[worca] gemini: ${what} without asking: ${hint}` });
@@ -770,7 +799,7 @@ export async function runGeminiProcess({
   bin = geminiDefaultBin(), resumeSessionId, addDirs, writableDirs, sandbox, askLockdown, envScrub,
   envAllowlist, asAgent, mcpConfigPath, mcpjsonProjectDir, homeDir, spawnEnv: runSpawnEnv, redactValues,
   maxTurns, permissionRules, noGit = false, tryGuard = null, onUsageLimit = refreshQuotaAfterLimit,
-  allowCommands = agyAllowCommandsSetting(),
+  allowCommands = agyAllowCommandsSetting(), unsandboxedCommands = agyUnsandboxedCommandsSetting(),
 } = {}) {
   if (signal?.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; throw e; }
   if (isRetiredGeminiBin(bin)) throw Object.assign(new Error(`${bin}: ${RETIRED_GEMINI_HINT}`), { errorClass: null });
@@ -843,11 +872,19 @@ export async function runGeminiProcess({
     try { ruleCwd = realpathSync(cwd); } catch { /* absent or virtual cwd: keep resolve(cwd) */ }
     const plan = geminiRulePlan(permissionRules, { cwd: ruleCwd });
     const realDir = (d) => { try { return realpathSync(d); } catch { return resolve(d); } };
-    const allow = agyAllowRules({
+    const { allow, dropped } = agyAllowRules({
       cwd: ruleCwd,
       writableDirs: (writableDirs || []).filter((d) => typeof d === 'string' && d).map(realDir),
       commands: allowCommands ?? AGY_DEFAULT_ALLOW_COMMANDS,
+      unsandboxed: unsandboxedCommands ?? [],
     });
+    const outside = allow.filter((r) => r.startsWith('unsandboxed(')).map((r) => r.slice('unsandboxed('.length, -1));
+    if (outside.length) {
+      safeEmit(emit, { type: 'stderr', stream: 'err', text: `[worca] gemini: these commands may run outside the Antigravity sandbox when it blocks them (agyUnsandboxedCommands): ${outside.join(', ')}` });
+    }
+    if (dropped.length) {
+      safeEmit(emit, { type: 'stderr', stream: 'err', text: `[worca] gemini: left out allow rules Antigravity cannot hold exactly (parentheses, line breaks or wildcards): ${dropped.join(', ')}` });
+    }
     const settingsFile = join(scratchDir(), 'worca-agy-settings.json');
     writeFileSync(settingsFile, `${JSON.stringify(agySettingsDoc(plan.deny, allow), null, 2)}\n`, { mode: 0o600 });
 

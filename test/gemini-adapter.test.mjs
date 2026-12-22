@@ -5,6 +5,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync, rmSync, existsSync, readFileSync, mkdirSync, realpathSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { JSDOM } from 'jsdom';
 import { useTempHome } from './helpers/temp-home.mjs';
 import {
@@ -16,7 +17,7 @@ import {
 import { agyBinOf, isRetiredGeminiBin } from '../src/core/engines/cli-specs.mjs';
 import { approveCommittedMcp, agyUserMcpStatus } from '../src/core/mcpjson-approval.mjs';
 import { createOrchestrator } from '../src/core/orchestrator.mjs';
-import { addGlobalModel, listGlobalModels, agyAllowCommandsSetting } from '../src/core/settings.mjs';
+import { addGlobalModel, listGlobalModels, agyAllowCommandsSetting, agyUnsandboxedCommandsSetting } from '../src/core/settings.mjs';
 import { enginesOfModel } from '../src/core/config.mjs';
 import { RUN_ROOT_KNOWN_SET } from '../src/core/run-manifest.mjs';
 import { agentConfigPath } from '../src/core/exec-env/git-transfer.mjs';
@@ -101,23 +102,40 @@ test('createGeminiNormalizer reports ERROR result status and handles fallback re
   assert.equal(ev[1].type, 'result');
 });
 
-test('createGeminiNormalizer fails a SUCCESS result whose tools were all denied and that produced nothing', () => {
-  // agy under an org "Proceed in sandbox" policy: every run_command is soft-denied, the turn ends empty, status SUCCESS.
-  const n = createGeminiNormalizer();
-  const ev = n.push({ event: 'result', result: { status: 'SUCCESS', response: '', denied_actions: [{ action: 'command', display_name: 'Bash' }, { action: 'write_file', display_name: 'Edit' }, { action: 'command', display_name: 'Bash' }] } });
+const agyTool = (step, state, extra = {}) => ({ event: 'step_update', step_update: { step_index: step, state, step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', parameters: { CommandLine: 'ls' }, ...extra } } });
+const agyDeniedTool = (step) => agyTool(step, 'ERROR', { error: { type: 'TOOL_ERROR', message: 'permission check failed: user denied permission' } });
+
+test('createGeminiNormalizer fails a SUCCESS turn whose tools were denied and none finished, whatever its text', () => {
+  // agy under an org "Proceed in sandbox" policy: every run_command is soft-denied, status SUCCESS, exit 0.
+  const empty = createGeminiNormalizer();
+  empty.push(agyDeniedTool(2));
+  const ev = empty.push({ event: 'result', result: { status: 'SUCCESS', response: '', denied_actions: [{ action: 'command', display_name: 'Bash' }, { action: 'write_file', display_name: 'Edit' }, { action: 'command', display_name: 'Bash' }] } });
   assert.equal(ev.some((e) => e.type === 'result'), false);
-  const { error } = n.finish();
-  assert.match(error, /denied Bash \(command\), Edit \(write_file\) and produced no output/);
+  const { error } = empty.finish();
+  assert.match(error, /denied Bash \(command\), Edit \(write_file\) and no tool step finished/);
   assert.match(error, /agyAllowCommands/);
   assert.equal(classifyGeminiError(error), null);
+  // Text does not rescue it (#2020: "I'll start by listing the files", then every tool denied).
+  const talky = createGeminiNormalizer();
+  talky.push({ event: 'step_update', step_update: { step_index: 1, state: 'DONE', step_type: 'agent_response', text_delta: "I'll start by listing the files." } });
+  talky.push(agyDeniedTool(2));
+  talky.push({ event: 'result', result: { status: 'SUCCESS', response: "I'll start by listing the files.", denied_actions: [{ action: 'command', display_name: 'Bash' }] } });
+  assert.match(talky.finish().error, /no tool step finished/);
 });
 
-test('createGeminiNormalizer only warns about denied tools when the agent still answered', () => {
-  const n = createGeminiNormalizer();
-  const ev = n.push({ event: 'result', result: { status: 'SUCCESS', response: 'Done, but I could not run rm.', denied_actions: [{ action: 'unsandboxed', display_name: 'Bash' }] } });
-  assert.ok(ev.some((e) => e.type === 'stderr' && /denied Bash \(unsandboxed\)/.test(e.text)));
-  assert.ok(ev.some((e) => e.type === 'result' && e.text === 'Done, but I could not run rm.'));
-  assert.equal(n.finish().error, null);
+test('createGeminiNormalizer only warns about denied tools when another tool step finished, with or without text', () => {
+  // A turn that wrote its file, had one command denied and ended without text keeps its change.
+  const quiet = createGeminiNormalizer();
+  quiet.push(agyTool(2, 'DONE', { output: 'wrote AGENTS.md' }));
+  quiet.push(agyDeniedTool(3));
+  const ev = quiet.push({ event: 'result', result: { status: 'SUCCESS', response: '', denied_actions: [{ action: 'unsandboxed', display_name: 'Bash' }] } });
+  assert.ok(ev.some((e) => e.type === 'stderr' && /denied Bash \(unsandboxed\)/.test(e.text) && /agyUnsandboxedCommands/.test(e.text)));
+  assert.ok(ev.some((e) => e.type === 'result'));
+  assert.equal(quiet.finish().error, null);
+  const answered = createGeminiNormalizer();
+  answered.push(agyTool(2, 'DONE', { output: 'ok' }));
+  assert.ok(answered.push({ event: 'result', result: { status: 'SUCCESS', response: 'Done, but I could not run rm.', denied_actions: [{ action: 'command', display_name: 'Bash' }] } }).some((e) => e.type === 'result' && e.text === 'Done, but I could not run rm.'));
+  assert.equal(answered.finish().error, null);
   // No denials, no warning.
   const clean = createGeminiNormalizer();
   assert.equal(clean.push({ event: 'result', result: { status: 'SUCCESS', response: 'ok', denied_actions: [] } }).some((e) => e.type === 'stderr'), false);
@@ -162,6 +180,27 @@ test('createAgyThinkingReader reads thinking by step from transcript_full.jsonl,
   assert.equal(read(cid, 3), 'half done');
   assert.equal(read(cid, 4), '');
   assert.equal(read('../etc', 1), ''); // never a path outside the brain folder
+});
+
+test('createAgyThinkingReader never blocks on a named pipe and never follows a symlink at the transcript path', POSIX, () => {
+  const home = tmp();
+  const line = `${JSON.stringify({ step_index: 1, thinking: 'secret elsewhere' })}\n`;
+  // A FIFO: a plain blocking open would wait for a writer forever, and the server with it.
+  const fifoId = '22222222-2222-4333-8444-555555555555';
+  const fifo = agyTranscriptPath(fifoId, home);
+  mkdirSync(join(fifo, '..'), { recursive: true });
+  execFileSync('mkfifo', [fifo]);
+  const t0 = Date.now();
+  assert.equal(createAgyThinkingReader({ home })(fifoId, 1), '');
+  assert.ok(Date.now() - t0 < 1000, 'returned at once');
+  // A symlink to a real file is not read.
+  const linkId = '33333333-2222-4333-8444-555555555555';
+  const link = agyTranscriptPath(linkId, home);
+  mkdirSync(join(link, '..'), { recursive: true });
+  const target = join(home, 'elsewhere.jsonl');
+  writeFileSync(target, line);
+  symlinkSync(target, link);
+  assert.equal(createAgyThinkingReader({ home })(linkId, 1), '');
 });
 
 test('createGeminiNormalizer keeps the message of a structured result error, so its class survives', () => {
@@ -250,32 +289,45 @@ test('geminiRulePlan maps deny rules to AGY permissions.deny syntax: resolves ex
   assert.deepEqual(agySettingsDoc(['command(rm)'], ['command(git)']), { permissions: { allow: ['command(git)'], deny: ['command(rm)'] } });
 });
 
-test('agyAllowRules allows writes in cwd and writable dirs, and each command in and outside the sandbox (no wildcards)', () => {
+test('agyAllowRules keeps default commands in the sandbox, lets only listed ones out, and drops what agy cannot hold', () => {
   // Verified live on agy 1.5.31 under an org "Proceed in sandbox" policy: command(x) runs x in the sandbox,
   // unsandboxed(x) lets agy retry it outside when the sandbox blocks it, write_file(<dir>) opens agy's file tool there,
   // and command(*) / unsandboxed(*) deny everything, so a wildcard entry is dropped.
-  assert.deepEqual(agyAllowRules({ cwd: '/repo', writableDirs: ['/store/p', '/repo', ''], commands: ['git', ' npm ', '*', '', 'git', 'bad(x)'] }), [
-    'write_file(/repo)', 'write_file(/store/p)',
-    'command(git)', 'unsandboxed(git)', 'command(npm)', 'unsandboxed(npm)',
-  ]);
-  assert.deepEqual(agyAllowRules({ cwd: '/repo', commands: [] }), ['write_file(/repo)']);
+  assert.deepEqual(agyAllowRules({
+    cwd: '/repo', writableDirs: ['/store/p', '/repo', '', '/x/app (copy)', '/x/a*b'],
+    commands: ['git', ' npm ', '*', '', 'git', 'bad(x)'], unsandboxed: ['npm', 'make', '?'],
+  }), {
+    allow: [
+      'write_file(/repo)', 'write_file(/store/p)',
+      'command(git)', 'command(npm)', 'unsandboxed(npm)', 'command(make)', 'unsandboxed(make)',
+    ],
+    dropped: ['write_file(/x/app (copy))', 'write_file(/x/a*b)', 'command(*)', 'command(bad(x))', 'unsandboxed(?)'],
+  });
+  // By default nothing leaves the sandbox.
+  const { allow } = agyAllowRules({ cwd: '/repo' });
+  assert.ok(allow.includes('command(node)'));
+  assert.equal(allow.some((r) => r.startsWith('unsandboxed(')), false);
+  assert.deepEqual(agyAllowRules({ cwd: '/repo', commands: [] }), { allow: ['write_file(/repo)'], dropped: [] });
   for (const c of ['git', 'npm', 'node', 'ls', 'cat', 'grep', 'mkdir', 'cd']) assert.ok(AGY_DEFAULT_ALLOW_COMMANDS.includes(c), c);
   // Wrappers would let any program through a single rule.
   for (const c of ['env', 'bash', 'sh', 'xargs', 'sudo']) assert.equal(AGY_DEFAULT_ALLOW_COMMANDS.includes(c), false, c);
 });
 
-test('agyAllowCommandsSetting reads settings.agyAllowCommands, else null', () => {
+test('agyAllowCommandsSetting and agyUnsandboxedCommandsSetting read their settings keys, else null', () => {
   const prevAllow = process.env.WORCA_TEST_ALLOW_HOME_FALLBACK;
   const prevHome = process.env.HOME;
   process.env.HOME = tmpDir('worca-agy-allow-home-');
   process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = '1';
   try {
     assert.equal(agyAllowCommandsSetting(), null);
+    assert.equal(agyUnsandboxedCommandsSetting(), null);
     mkdirSync(join(process.env.HOME, '.worca-cc'), { recursive: true });
-    writeFileSync(join(process.env.HOME, '.worca-cc', 'settings.json'), JSON.stringify({ agyAllowCommands: ['git', ' cargo ', 7, ''] }));
+    writeFileSync(join(process.env.HOME, '.worca-cc', 'settings.json'), JSON.stringify({ agyAllowCommands: ['git', ' cargo ', 7, ''], agyUnsandboxedCommands: [' npm ', null, 'make'] }));
     assert.deepEqual(agyAllowCommandsSetting(), ['git', 'cargo']);
-    writeFileSync(join(process.env.HOME, '.worca-cc', 'settings.json'), JSON.stringify({ agyAllowCommands: 'git' }));
+    assert.deepEqual(agyUnsandboxedCommandsSetting(), ['npm', 'make']);
+    writeFileSync(join(process.env.HOME, '.worca-cc', 'settings.json'), JSON.stringify({ agyAllowCommands: 'git', agyUnsandboxedCommands: 'npm' }));
     assert.equal(agyAllowCommandsSetting(), null);
+    assert.equal(agyUnsandboxedCommandsSetting(), null);
   } finally {
     if (prevAllow === undefined) delete process.env.WORCA_TEST_ALLOW_HOME_FALLBACK; else process.env.WORCA_TEST_ALLOW_HOME_FALLBACK = prevAllow;
     if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
@@ -393,14 +445,14 @@ test('runGeminiProcess: non-init session persistence, NDJSON stdin, AGY deny rul
   const events = [];
   const res = await runGeminiProcess({
     cwd: dir, bin: fake.bin, prompt: 'Say hi', systemPrompt: 'Be brief', model: 'gemini-4-neon-high', effort: 'high',
-    mcpConfigPath: mcpPath, permissionRules: { deny: ['Bash(rm *)'] }, allowCommands: ['git'], noGit: true, onEvent: (e) => events.push(e),
+    mcpConfigPath: mcpPath, permissionRules: { deny: ['Bash(rm *)'] }, allowCommands: ['git'], unsandboxedCommands: [], noGit: true, onEvent: (e) => events.push(e),
   });
   assert.equal(res.text, 'Hello from AGY');
   const rec = fake.record();
   assert.equal(JSON.parse(rec.stdin).event, 'user');
   assert.match(JSON.parse(rec.stdin).message.content, /Be brief[\s\S]*Say hi/);
   assert.deepEqual(JSON.parse(rec.settings), {
-    permissions: { allow: [`write_file(${realpathSync(dir)})`, 'command(git)', 'unsandboxed(git)'], deny: ['command(rm)'] },
+    permissions: { allow: [`write_file(${realpathSync(dir)})`, 'command(git)'], deny: ['command(rm)'] },
   });
   assert.equal(JSON.parse(rec.mcpConfig).mcpServers.docs.command, '/usr/bin/node');
   // Subsequent spawn without MCP servers removes Worca's .agents/mcp_config.json cleanly.
@@ -481,7 +533,7 @@ test('runGeminiProcess resolves exact path deny rules against realpath(cwd) and 
   const fake = fakeGemini(dir, 'ok');
   const home = tmp();
   await runGeminiProcess({
-    cwd: dir, bin: fake.bin, prompt: 'hi', noGit: true, homeDir: home, allowCommands: [],
+    cwd: dir, bin: fake.bin, prompt: 'hi', noGit: true, homeDir: home, allowCommands: [], unsandboxedCommands: [],
     permissionRules: { deny: ['Read(/secret.txt)', 'Write(sub/out.txt)', 'Read(.env*)', 'Edit(**/*.pem)'] },
   });
   const realCwd = realpathSync(dir);
@@ -511,7 +563,7 @@ test('runGeminiProcess shows the thinking agy writes to its transcript as a thin
   process.env.HOME = home;
   const events = [];
   try {
-    const res = await runGeminiProcess({ cwd: tmp(), bin: fake.bin, prompt: 'q', noGit: true, allowCommands: [], onEvent: (e) => events.push(e) });
+    const res = await runGeminiProcess({ cwd: tmp(), bin: fake.bin, prompt: 'q', noGit: true, allowCommands: [], unsandboxedCommands: [], onEvent: (e) => events.push(e) });
     assert.equal(res.text, 'Yes.');
   } finally {
     if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
@@ -520,15 +572,26 @@ test('runGeminiProcess shows the thinking agy writes to its transcript as a thin
   assert.deepEqual(kinds, [['thinking', '**Weighing it**\nShort answer.'], ['text', 'Yes.']]);
 });
 
-test('runGeminiProcess writes allow rules for writable dirs and the default commands, and fails an all-denied turn', POSIX, async () => {
+test('runGeminiProcess keeps default commands in the sandbox, logs what may leave it and what was dropped, and fails an all-denied turn', POSIX, async () => {
   const dir = tmp();
   const out = tmp();
+  const odd = join(tmp(), 'app (copy)');
+  mkdirSync(odd);
   const fake = fakeGemini(dir, 'ok');
-  await runGeminiProcess({ cwd: dir, bin: fake.bin, prompt: 'hi', noGit: true, writableDirs: [out] });
-  const { allow, deny } = JSON.parse(fake.record().settings).permissions;
-  assert.deepEqual(allow.slice(0, 2), [`write_file(${realpathSync(dir)})`, `write_file(${realpathSync(out)})`]);
-  assert.ok(allow.includes('command(git)') && allow.includes('unsandboxed(git)'));
-  assert.deepEqual(deny, []);
+  await runGeminiProcess({ cwd: dir, bin: fake.bin, prompt: 'hi', noGit: true, writableDirs: [out], allowCommands: null, unsandboxedCommands: null });
+  const first = JSON.parse(fake.record().settings).permissions;
+  assert.deepEqual(first.allow.slice(0, 2), [`write_file(${realpathSync(dir)})`, `write_file(${realpathSync(out)})`]);
+  assert.ok(first.allow.includes('command(git)'));
+  assert.equal(first.allow.some((r) => r.startsWith('unsandboxed(')), false, 'nothing leaves the sandbox by default');
+  assert.deepEqual(first.deny, []);
+
+  const events = [];
+  await runGeminiProcess({ cwd: dir, bin: fake.bin, prompt: 'hi', noGit: true, writableDirs: [odd], allowCommands: ['git', '*'], unsandboxedCommands: ['npm'], onEvent: (e) => events.push(e) });
+  const second = JSON.parse(fake.record().settings).permissions;
+  assert.deepEqual(second.allow, [`write_file(${realpathSync(dir)})`, 'command(git)', 'command(npm)', 'unsandboxed(npm)']);
+  const logs = events.filter((e) => e.type === 'stderr').map((e) => e.text);
+  assert.ok(logs.some((t) => /may run outside the Antigravity sandbox.*agyUnsandboxedCommands.*: npm$/.test(t)), logs.join('\n'));
+  assert.ok(logs.some((t) => t.includes('left out allow rules') && t.includes(`write_file(${realpathSync(odd)})`) && t.includes('command(*)')), logs.join('\n'));
 
   const sid = '00000000-0000-4000-8000-0000000000d1';
   const denied = fakeGemini(tmp(), '', {
@@ -539,8 +602,8 @@ test('runGeminiProcess writes allow rules for writable dirs and the default comm
     ],
   });
   await assert.rejects(
-    () => runGeminiProcess({ cwd: dir, bin: denied.bin, prompt: 'hi', noGit: true, allowCommands: [] }),
-    /denied Bash \(command\) and produced no output/,
+    () => runGeminiProcess({ cwd: dir, bin: denied.bin, prompt: 'hi', noGit: true, allowCommands: [], unsandboxedCommands: [] }),
+    /denied Bash \(command\) and no tool step finished/,
   );
 });
 

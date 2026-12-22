@@ -1319,9 +1319,10 @@ Pull requests (add each number when it opens):
 
 Some organisations set Antigravity's terminal commands to *Proceed in sandbox*. That overrides the flag worca uses to
 approve tools. Headless agy cannot ask, so it denied every command, and the run finished as a success with no changes.
-worca now gives agy allow rules: writes in the checkout and the run's folders, and a list of common commands, run in
-the sandbox or outside it when the sandbox blocks them. Set `agyAllowCommands` in settings.json to choose the commands.
-If agy still denies every tool and the agent says nothing, the step fails and names what was denied.
+worca now gives agy allow rules: writes in the checkout and the run's folders, and a list of common commands that run
+in the sandbox. Set `agyAllowCommands` in settings.json to choose them. Commands run outside the sandbox only if you list
+them in `agyUnsandboxedCommands`, which you need where the sandbox cannot write. If agy denies the tools and no tool step
+finished, the step fails and names what was denied.
 
 The Logs tab now shows Antigravity's thinking too. agy leaves it out of the stream worca reads, so worca picks each
 step's thinking up from agy's own transcript as soon as the step finishes, and shows it as a Thinking row.
