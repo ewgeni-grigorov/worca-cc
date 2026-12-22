@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { worktreeTree, treeChanges, idsAt, workLost, earlierContents } from './slice-worktree.mjs';
 import { runScratchDir } from './run-manifest.mjs';
 import { rm, readFile, readdir, access, stat, writeFile, realpath } from 'node:fs/promises';
-import { readDirections, pendingDirections } from './directions.mjs';
+import { readDirections, pendingDirections, appendDelivery } from './directions.mjs';
 import { runsOn } from '../shared/connections.mjs';
 
 import {
@@ -2382,6 +2382,27 @@ export class GraphOrchestrator extends RunHarness {
       // left in place reading like a guard that does something.
       ctx.directionsPending = pendingDirections(parsed);
     } catch { /* an unreadable inbox never blocks a step */ }
+    if (!ctx.directionsPending.length) return;
+    // The executor calls this when the main agent's model first answers (or the spawn resolves with an answer): the
+    // direction was in a prompt that reached a model. Once per execution, never throws; _reconcileDirections awaits it.
+    let stamped = null;
+    ctx.onDirectionsDelivered = () => {
+      if (stamped) return stamped;
+      const to = ctx.executionId;
+      stamped = (async () => {
+        try {
+          // A resumed execution keeps its executionId and primes again: it records each direction once.
+          const have = (await readDirections(this.pipeline.dir)).deliveries;
+          for (const d of ctx.directionsPending) {
+            if (have.get(d.id)?.some((x) => x.to === to)) continue;
+            await appendDelivery(this.pipeline.dir, { id: d.id, deliveredTo: to });
+            this._log('directions', 'info', `direction:delivered ${d.id} to ${to}`, { nodeId: ctx.nodeId, executionId: to, cycle: ctx.ordinal });
+          }
+        } catch { /* a failed ledger write never fails or delays a step */ }
+      })();
+      return stamped;
+    };
+    ctx.awaitDirectionsDelivered = () => stamped;
   }
 
   /** After the step: log every direction the agent consumed during it. The agent
@@ -2389,6 +2410,7 @@ export class GraphOrchestrator extends RunHarness {
    *  job); the engine makes the delivery deterministic and the ledger visible. */
   async _reconcileDirections(ctx) {
     if (!this.pipeline?.dir || !ctx.directionsPending?.length) return;
+    try { await ctx.awaitDirectionsDelivered?.(); } catch { /* best effort */ }   // log order: posted, delivered, applied
     try {
       const parsed = await readDirections(this.pipeline.dir);
       for (const d of ctx.directionsPending) {

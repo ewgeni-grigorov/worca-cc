@@ -33,6 +33,10 @@ import { superviseSpawn, composeSpawnEnv, cleanRunEnv, safeEmit, writableRootsIn
 import { createRedactor } from '../redact.mjs';
 import { strongestClass } from '../recoverable-error.mjs';
 import { AGY_FIXED_EFFORT_RE } from '../model-env.mjs';
+import { EFFORT_RANK, effortWithin, effortsOn } from '../../shared/connections.mjs';
+import { listGlobalModels } from '../settings.mjs';
+import { listPluginModels } from '../plugin-models.mjs';
+import { policyCatalogModels } from '../policy/cache.mjs';
 import {
   familySessionOf, commandRuleBody, mcpRuleParts, readMcpServers,
   foldSystemPrompt, storeProjectDirs,
@@ -83,6 +87,78 @@ export function parseAgyModels(stdout) {
     out.push({ id, name });
   }
   return out;
+}
+
+const AGY_EFFORT_SUFFIX_RE = /-(?:none|minimal|low|medium|high|xhigh|max)$/i;
+/** A suffix that is one of agy's `--effort` values (GEMINI_EFFORTS: none|low|medium|high|xhigh|max). `-minimal` is not:
+ *  `--effort` has no `minimal`, so a `-minimal` id cannot become its base plus an effort and stays a model of its own. */
+const AGY_VARIANT_SUFFIX_RE = /-(?:none|low|medium|high|xhigh|max)$/i;
+const AGY_EFFORT_LABEL_RE = /\s*\((?:none|low|medium|high|extra high|max)\)\s*$/i;
+
+/** Split an effort-suffixed `agy models` id (`gemini-4-neon-xhigh`, "Gemini Neon (Extra High)") into its base model and
+ *  effort; null when the id has no suffix `--effort` takes (`-minimal` included: see AGY_VARIANT_SUFFIX_RE). `baseName` is the label without its effort tail (the base id when the
+ *  label has none). Pure. */
+export function agyVariantBase(id, name) {
+  const sid = String(id || '');
+  const m = AGY_VARIANT_SUFFIX_RE.exec(sid);
+  if (!m) return null;
+  const base = sid.slice(0, m.index);
+  const label = String(name || '').trim();
+  const stripped = label.replace(AGY_EFFORT_LABEL_RE, '').trim();
+  return { base, baseName: stripped && stripped !== label ? stripped : base, effort: m[0].slice(1).toLowerCase() };
+}
+
+/** Merge the `agy models` rows into base models, one per base id, each with the efforts agy lists for it (EFFORT_RANK
+ *  order). A base with two or more suffixed rows, or one suffixed row plus the plain base row, becomes one merged model;
+ *  a lone suffixed row (no evidence the bare id runs) and a plain row stay as listed, with `efforts: []`. `variants` are
+ *  the listed ids the row stands for, in listed order. First-seen order. Pure. */
+export function collapseAgyModels(rows) {
+  const groups = new Map();
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const v = agyVariantBase(r.id, r.name);
+    const key = String(v ? v.base : r.id).toLowerCase();
+    let g = groups.get(key);
+    if (!g) { g = { id: v ? v.base : r.id, listed: [], suffixed: 0, baseRow: null, named: null }; groups.set(key, g); }
+    g.listed.push({ row: r, effort: v ? v.effort : null });
+    if (v) {
+      g.suffixed += 1;
+      if (!g.named && v.baseName !== v.base) g.named = v.baseName;
+    } else g.baseRow = r;
+  }
+  const out = [];
+  for (const g of groups.values()) {
+    const merge = g.suffixed >= 2 || (g.suffixed === 1 && g.baseRow);
+    if (!merge) {
+      for (const { row } of g.listed) out.push({ id: row.id, name: row.name || row.id, efforts: [], variants: [row.id] });
+      continue;
+    }
+    const efforts = [...new Set(g.listed.map((x) => x.effort).filter(Boolean))].sort((a, b) => (EFFORT_RANK[a] ?? 99) - (EFFORT_RANK[b] ?? 99));
+    const name = g.named || (g.baseRow && g.baseRow.name) || g.id;
+    out.push({ id: g.id, name, efforts, variants: g.listed.map((x) => x.row.id) });
+  }
+  return out;
+}
+
+/** The effort an `agy` spawn of `model` sends: null for no pick or a model with a fixed tier (AGY_FIXED_EFFORT_RE),
+ *  else the pick kept within the model's own `efforts` (agy refuses one it does not list); with no list it passes through. */
+export function geminiEffortFor(model, effort, { efforts } = {}) {
+  if (!effort) return null;
+  if (model && AGY_FIXED_EFFORT_RE.test(String(model))) return null;
+  if (!Array.isArray(efforts) || !efforts.length) return effort;
+  return effortWithin(effort, efforts) || effort;
+}
+
+/** The efforts the catalogue gives AGY model `id` (user, plugin, team layers), or null when none lists it. Never throws. */
+function geminiModelEfforts(id) {
+  const key = typeof id === 'string' ? id.trim().toLowerCase() : '';
+  if (!key) return null;
+  const hit = (m) => m && typeof m.id === 'string' && m.id.toLowerCase() === key;
+  try {
+    const own = listGlobalModels().find(hit) || listPluginModels().find(hit) || policyCatalogModels().find(hit);
+    return own ? effortsOn(own, 'gemini') : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Query the installed `agy` CLI for available models (`agy models`). Read fresh per call.
@@ -604,9 +680,6 @@ export function classifyGeminiError(err) {
 
 export const AGY_VERIFIED_VERSION = '1.5.30';
 
-/** The effort suffix of a listed agy model id (`gemini-4-hydrogen-high`): the id without it is accepted too. */
-const AGY_EFFORT_SUFFIX_RE = /-(?:none|minimal|low|medium|high|xhigh|max)$/;
-
 /** Compare two `major.minor.patch` version strings; true when `actual` is strictly older than `min`. Pure. */
 export function isOlderAgyVersion(actual, min = AGY_VERIFIED_VERSION) {
   const a = /(\d+)\.(\d+)\.(\d+)/.exec(String(actual || ''));
@@ -788,6 +861,11 @@ export async function runGeminiProcess({
       envScrub, envAllowlist: mergedAllowlist, prefixes: ['GEMINI_', 'GOOGLE_', 'AGY_', 'ANTIGRAVITY_'], runEnv,
       hostPid: guardOn ? process.pid : null, ...(tryGuard ? { tryGuard } : {}),
     });
+    // The effort the model lists (geminiEffortFor): a pick it does not list runs at the nearest one, said once.
+    const sentEffort = geminiEffortFor(model, effort, { efforts: geminiModelEfforts(model) || undefined });
+    if (effort && sentEffort && sentEffort !== effort) {
+      safeEmit(emit, { type: 'stderr', stream: 'err', text: `[worca] agy: ${model} does not take effort "${effort}"; running at "${sentEffort}"` });
+    }
     const stdin = agyUserMessage(sys, String(prompt ?? ''));
     // agy writes its transcript under the HOME it runs with (an agent spawn may get its own).
     const thinkingOf = createAgyThinkingReader({ home: env.HOME || homedir() });
@@ -801,7 +879,7 @@ export async function runGeminiProcess({
       const spawnSignal = signal ? AbortSignal.any([signal, ctrl.signal]) : ctrl.signal;
       const res = await superviseSpawn({
         file: bin, cli: GEMINI_CLI,
-        args: buildGeminiArgs({ resumeSessionId: resumeId, model, effort, settingsFile, includeDirs }),
+        args: buildGeminiArgs({ resumeSessionId: resumeId, model, effort: sentEffort, settingsFile, includeDirs }),
         displayBin: bin, cwd, env, stdin, signal: spawnSignal, asAgent,
         stagedDir: asAgent && scratch ? [scratch] : null,
         onEvent: emit, cleanup: () => {},
