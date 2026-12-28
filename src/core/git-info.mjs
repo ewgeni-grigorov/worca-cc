@@ -952,7 +952,7 @@ export async function branchUpstream(projectDir, branch, { base = null } = {}) {
       [remote, ref] = String(r.stdout || '').split(/\r?\n/)[0].split('\0');
     }
     const name = remote && remote !== '.' && ref?.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : '';
-    if (!name || UNTRUSTED_UPSTREAMS.has(name) || name === base) return null;
+    if (!name || UNTRUSTED_UPSTREAMS.has(name) || [name, `${remote}/${name}`].includes(base)) return null;
     return name === await remoteDefaultBranch(projectDir, remote) ? null : { remote, name };
   } catch { return null; }
 }

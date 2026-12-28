@@ -487,3 +487,22 @@ test('inside a ref snapshot scope every branch\'s upstream comes from one read p
   assert.equal(calls.filter((c) => c.startsWith('symbolic-ref')).length, 1, 'one default-branch read for the remote');
   gitInfo.reset();
 });
+
+test('a run branch cut from a remote branch does not follow that branch\'s pull request', async () => {
+  const dir = tmpDir('gi-cut-');
+  const remote = tmpDir('gi-cut-remote-');
+  const g = (...a) => { const r = spawnSync('git', a, { cwd: dir, encoding: 'utf8' }); if (r.status !== 0) throw new Error(r.stderr); return r.stdout.trim(); };
+  spawnSync('git', ['init', '-q', '--bare', '-b', 'main'], { cwd: remote });
+  g('init', '-q', '-b', 'main'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't'); g('config', 'commit.gpgsign', 'false');
+  g('config', 'branch.autoSetupMerge', 'true');
+  g('commit', '-q', '--allow-empty', '-m', 'base');
+  g('remote', 'add', 'origin', remote);
+  g('push', '-q', 'origin', 'main', 'HEAD:feature/foo');
+  g('fetch', '-q', 'origin');
+  g('branch', 'worca-cc/run-2', 'origin/feature/foo');
+  assert.equal(g('rev-parse', '--abbrev-ref', 'worca-cc/run-2@{upstream}'), 'origin/feature/foo', 'git set the upstream by itself');
+  const opts = { base: 'origin/feature/foo' };
+  assert.equal(await branchUpstream(dir, 'worca-cc/run-2', opts), null);
+  assert.equal(await withRefSnapshot(() => branchUpstream(dir, 'worca-cc/run-2', opts)), null);
+  assert.deepEqual(await publishedHead(dir, 'worca-cc/run-2', opts), { name: 'worca-cc/run-2', remote: null });
+});
