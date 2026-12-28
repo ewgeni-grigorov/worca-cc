@@ -1312,9 +1312,9 @@ test('archive asks little of git, and writes the config of the repository only f
   const racy = guardTesting.setRacyMs(3_600_000);
   try {
     await checkRows([
-      { name: 'a finished run, its checkout gone', most: 10 },
-      { name: 'a run whose checkout still stands', stands: true, most: 10 },
-      { name: 'a run that was pushed', pushed: true, most: 11 },
+      { name: 'a finished run, its checkout gone', most: 8 },
+      { name: 'a run whose checkout still stands', stands: true, most: 8 },
+      { name: 'a run that was pushed', pushed: true, most: 9 },
     ].map(({ name, stands = false, pushed = false, most }) => ({ name, run: async () => {
       const repo = await freshRepo();
       const settings = () => gitIn(repo, 'config', '--get-regexp', '^branch\\.').stdout.trim();

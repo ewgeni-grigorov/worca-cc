@@ -100,14 +100,14 @@ test('a REST host that fails is a failed lookup, never "no pull request"', () =>
     assert.deepEqual(await lookupPrForBranch({ projectDir: '/r', head: 'feat' }), { ok: false, reason });
   }) })))));
 
-test('without a REST credential a GitHub read starts only the gh call it needs, a branch search also the upstream read: gh is not asked for first', () => withEnv(ENV, async () => {
+test('without a REST credential a GitHub read starts only the gh call it needs: gh is not asked for first', () => withEnv(ENV, async () => {
   const { prUrl } = SAMPLES.github;
   const started = async (call) => { const calls = []; gitInfo.setRunner(async (cmd, args) => { calls.push(`${cmd} ${args.slice(0, 2).join(' ')}`); return failure('no'); }); await call(); return calls; };
   assert.deepEqual(await started(() => prMergeable({ projectDir: '/r', prUrl })), ['gh pr view']);
   assert.deepEqual(await started(() => prMergeable({ projectDir: '/r', head: 'feat' })), ['gh pr view']);
   assert.deepEqual(await started(() => prLifecycleState({ projectDir: '/r', prUrl })), ['gh pr view']);
   assert.deepEqual(await started(() => prBaseOf({ projectDir: '/r', prUrl })), ['gh pr view']);
-  assert.deepEqual(await started(() => lookupPrForBranch({ projectDir: '/r', head: 'feat', prUrl })), ['gh pr view', 'git for-each-ref --format=%(upstream:remotename)%00%(upstream:remoteref)', 'gh pr list']);
+  assert.deepEqual(await started(() => lookupPrForBranch({ projectDir: '/r', head: 'feat', prUrl })), ['gh pr view', 'gh pr list']);
   assert.deepEqual(await started(() => prHostsAvailable()), ['gh --version']);
 }));
 
@@ -127,11 +127,10 @@ test('the gh adapter starts nothing itself: reads and writes go through the call
   const make = (over = {}) => createGithubPr({ run: via('run', failure('no')), ghRead: via('read', failure('no')), ghWrite: via('write', failure('a pull request already exists')),
     ghUsable: async () => true, hasGh: async () => true, ...over });
   const { prUrl } = SAMPLES.github;
-  const searchTarget = async () => ({ head: 'feat', owner: null });
   const gh = make();
   const seen = async (call) => { calls.length = 0; await call(); return [...calls]; };
   assert.deepEqual(await seen(() => gh.createPr({ projectDir: '/r', base: 'main', head: 'feat' })), ['write graphql pr create', 'run pr view'], 'the existing pull request is read as the person');
-  assert.deepEqual(await seen(() => gh.lookup({ projectDir: '/r', searchTarget, prUrl })), ['read graphql pr view', 'read graphql pr list']);
+  assert.deepEqual(await seen(() => gh.lookup({ projectDir: '/r', head: 'feat', prUrl })), ['read graphql pr view', 'read graphql pr list']);
   assert.deepEqual(await seen(() => gh.prMergeable({ projectDir: '/r', head: 'feat' })), ['read graphql pr view']);
   assert.deepEqual(await seen(() => gh.prLifecycleState({ projectDir: '/r', prUrl })), ['read graphql pr view']);
   assert.deepEqual(await seen(() => gh.prBaseOf({ projectDir: '/r', prUrl })), ['read graphql pr view']);
@@ -144,7 +143,7 @@ test('the gh adapter starts nothing itself: reads and writes go through the call
   const none = make({ ghUsable: async () => false, hasGh: async () => false });
   calls.length = 0;
   assert.deepEqual(await none.available(), { ok: false, reason: 'GitHub CLI (gh) is not available' });
-  assert.deepEqual(await none.lookup({ projectDir: '/r', searchTarget, prUrl }), { ok: false, reason: 'gh-unavailable' });
+  assert.deepEqual(await none.lookup({ projectDir: '/r', head: 'feat', prUrl }), { ok: false, reason: 'gh-unavailable' });
   assert.deepEqual(await none.prBaseOf({ projectDir: '/r', prUrl }), { ok: false, reason: 'gh-unavailable' });
   assert.equal(await none.prMergeable({ projectDir: '/r', prUrl }), 'UNKNOWN');
   assert.equal(await none.prLifecycleState({ projectDir: '/r', prUrl }), null);

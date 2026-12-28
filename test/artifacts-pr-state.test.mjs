@@ -352,9 +352,7 @@ test('a History refresh reads remote branches once per batch of runs, not once p
     const sent = await refresh();
     const perBranch = gh.refReads.filter((a) => a[0].startsWith('refs/remotes/*/'));
     assert.deepEqual(perBranch, [], 'no process per run');
-    const batches = Math.ceil(runs.length / 16);
-    assert.ok(gh.refReads.filter((a) => a.some((x) => x.includes('upstream:remotename'))).length <= batches, 'one upstream read per batch');
-    assert.ok(gh.refReads.length <= 1 + 2 * batches, `the list read plus two per batch, got ${gh.refReads.length}`);
+    assert.ok(gh.refReads.length <= 1 + Math.ceil(runs.length / 16), `the list read plus one per batch, got ${gh.refReads.length}`);
     assert.equal(runs.slice(0, 3).some((r) => sent(r.id)?.prUnknown), false, 'a never-pushed branch is not unknown');
     assert.equal(runs.slice(3).every((r) => sent(r.id)?.prUnknown === true), true, 'a pushed branch with a failed read is unknown');
   } finally { await gh.done(); }
