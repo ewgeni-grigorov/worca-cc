@@ -10,6 +10,7 @@ import { githubEnv, credentialEnv } from './github-credentials.mjs';
 import { gitEnvFor, githubOnlyEnv, hostLookupNeeded, stripAllForgesExcept, stripHostCredentials } from './host-credentials.mjs';
 import { parseRemoteUrl, parseGithubPrUrl, remoteRepoSlug, sshUrlHost, forgeOf, forgeOfPrUrl, FORGE_LABEL } from './forge.mjs';
 import { createGithubPr, ownerRepo, ownerRepoOfPrUrl, ciLogTail, rollupChecks, prMergeStatus } from './pr/github.mjs';
+import { createBranchUpstream } from './branch-upstream.mjs';
 import * as azurePr from './pr/azure.mjs';
 import { readAzureCredentials } from './azure-credentials.mjs';
 import { parseAzurePrUrl } from '../shared/azure-remote.mjs';
@@ -722,6 +723,7 @@ export async function ghItemSummaries({ repo, numbers, timeout = GH_CHIP_TIMEOUT
   return out;
 }
 
+export const { branchPushedTo, branchUpstream, publishedHead, prSearchTarget } = createBranchUpstream({ run: _run, listRemotes, scopedRefTips, refScopeOnce, refKey });
 const githubPr = createGithubPr({ run: _run, ghRead, ghWrite, ghUsable, hasGh });
 export const { prChecks: ghPrChecks, prWatchSnapshot: ghPrWatchSnapshot, failedBuildLog: ghFailedJobLog,
   replyToThread: ghReplyToThread, prComment: ghPrComment } = githubPr;
@@ -857,12 +859,7 @@ export async function lookupPrForBranch({ projectDir, head, prUrl = null, withVe
   if (!projectDir || !head) return { ok: true, pr: null };
   const baseRepo = prUrl ? null : await restBaseRemote(projectDir);
   const adapter = adapterFor(prUrl || baseRepo);
-  const searchTarget = async () => {
-    const { name, remote } = published || await publishedHead(projectDir, head, { base });
-    const renamed = remote && name !== head;
-    const owner = renamed && !adapter.rest ? (await listRemotes(projectDir)).remotes.find((r) => r.name === remote)?.owner || null : null;
-    return { head: name, owner };
-  };
+  const searchTarget = () => prSearchTarget({ projectDir, head, base, published, withOwner: !adapter.rest });
   return adapter.lookup({ projectDir, searchTarget, prUrl, baseRepo, withVerdict, includeClosed });
 }
 
@@ -894,72 +891,6 @@ export async function createDraftRelease({ projectDir = null, prUrl, tag, target
   if (!r.ok) return { ok: false, error: (r.stderr || '').trim() || `gh exited ${r.code}` };
   const url = String(r.stdout || '').trim().split(/\r?\n/).pop() || null;
   return { ok: true, url };
-}
-
-export async function branchPushedTo(projectDir, branch, { remote: only = null } = {}) {
-  const snap = await scopedRefTips(projectDir);
-  let refs;
-  if (snap) {
-    const tail = `/${branch}`;
-    refs = [...snap.keys()].filter((ref) => ref.startsWith('refs/remotes/') && ref.endsWith(tail)
-      && /^[^/]+$/.test(ref.slice('refs/remotes/'.length, -tail.length)));
-  } else {
-    const r = await _run('git', ['for-each-ref', '--format=%(refname)', `refs/remotes/*/${branch}`], { cwd: projectDir });
-    if (!r.ok) return null;
-    refs = (r.stdout || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  }
-  const remotes = refs.map((ref) => ref.slice('refs/remotes/'.length, ref.length - branch.length - 1)).filter((n) => !only || n === only);
-  if (!remotes.length) return null;
-  return { remote: remotes.includes('origin') ? 'origin' : remotes[0] };
-}
-
-const UNTRUSTED_UPSTREAMS = new Set(['dev', 'main', 'master']);
-
-async function readUpstreams(projectDir) {
-  try {
-    const r = await _run('git', ['for-each-ref', '--format=%(refname)%00%(upstream:remotename)%00%(upstream:remoteref)', 'refs/heads'], { cwd: projectDir });
-    if (!r.ok) return null;
-    const map = new Map();
-    for (const line of String(r.stdout || '').split(/\r?\n/)) {
-      const [ref, remote, remoteRef] = line.split('\0');
-      if (ref?.startsWith('refs/heads/') && remote && remoteRef) map.set(ref.slice('refs/heads/'.length), [remote, remoteRef]);
-    }
-    return map;
-  } catch { return null; }
-}
-
-async function remoteDefaultBranch(projectDir, remote) {
-  const read = async () => {
-    try {
-      const r = await _run('git', ['symbolic-ref', '--quiet', '--short', `refs/remotes/${remote}/HEAD`], { cwd: projectDir });
-      const out = r.ok ? String(r.stdout || '').trim() : '';
-      return out.startsWith(`${remote}/`) ? out.slice(remote.length + 1) : null;
-    } catch { return null; }
-  };
-  return refScopeOnce(`remote-head\0${refKey(projectDir)}\0${remote}`, read) || read();
-}
-
-export async function branchUpstream(projectDir, branch, { base = null } = {}) {
-  if (!projectDir || !branch) return null;
-  try {
-    const all = await refScopeOnce(`upstreams\0${refKey(projectDir)}`, () => readUpstreams(projectDir));
-    let remote;
-    let ref;
-    if (all) [remote, ref] = all.get(branch) || [];
-    else {
-      const r = await _run('git', ['for-each-ref', '--format=%(upstream:remotename)%00%(upstream:remoteref)', `refs/heads/${branch}`], { cwd: projectDir });
-      if (!r.ok) return null;
-      [remote, ref] = String(r.stdout || '').split(/\r?\n/)[0].split('\0');
-    }
-    const name = remote && remote !== '.' && ref?.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : '';
-    if (!name || UNTRUSTED_UPSTREAMS.has(name) || [name, `${remote}/${name}`].includes(base)) return null;
-    return name === await remoteDefaultBranch(projectDir, remote) ? null : { remote, name };
-  } catch { return null; }
-}
-
-export async function publishedHead(projectDir, branch, opts = {}) {
-  const up = await branchUpstream(projectDir, branch, opts);
-  return up ? { name: up.name, remote: up.remote } : { name: branch, remote: null };
 }
 
 export async function branchTips(projectDir, branch, remote) {
