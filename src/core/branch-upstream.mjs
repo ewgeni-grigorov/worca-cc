@@ -56,7 +56,8 @@ export function createBranchUpstream({ run, listRemotes, scopedRefTips, refScope
       }
       const name = remote && remote !== '.' && ref?.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : '';
       if (!name || UNTRUSTED_UPSTREAMS.has(name) || [name, `${remote}/${name}`].includes(base)) return null;
-      return name === await remoteDefaultBranch(projectDir, remote) ? null : { remote, name };
+      if (name === await remoteDefaultBranch(projectDir, remote)) return null;
+      return name !== branch && await branchPushedTo(projectDir, branch) ? null : { remote, name };
     } catch { return null; }
   }
 
