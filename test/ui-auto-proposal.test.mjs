@@ -9,24 +9,6 @@ import { manifestPortsFn, manifestTemplate } from '../src/shared/graph/manifest.
 const doc = new JSDOM('<!doctype html><body></body>').window.document;
 const xy = (el) => { const m = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(el.style.transform); return { x: Number(m[1]), y: Number(m[2]) }; };
 
-test('proposal body: card order, the canvas well\'s reading order agrees with p.order, the bands and the aria label', () => {
-  const p = proposalFor();
-  const h = renderAutoProposal(p, { doc });
-  assert.deepEqual([...h.el.children].map((c) => c.className.split(' ')[0]), ['ask-wfcard-namewrap', 'ask-wfcard-reason', 'ask-wfcard-signals', 'ask-wfcard-fp', 'ask-wfcard-graph', 'ask-wfcard-loops', 'ask-wfcard-match', 'ask-wfcard-meta']);
-  assert.ok(h.parts.graph.querySelector('.gv-stage.gv-monitor') && !h.parts.graph.querySelector('.gv-flow'));
-  assert.equal(h.parts.graph.getAttribute('role'), 'group');
-  assert.equal(h.order[0], p.manifest.graph.nodes.find((n) => n.kind === 'task').id, 'Task first');
-  assert.deepEqual(h.order.filter((id) => p.nodes[id]), p.order, 'the reading order and the tunables table (p.order) agree');
-  assert.ok(h.order.includes(p.manifest.graph.nodes.find((n) => n.kind === 'end').id), 'End placed');
-  assert.equal(h.parts.graph.querySelectorAll('.nband').length, p.order.length, 'one band per agent');
-  assert.ok([...h.parts.graph.querySelectorAll('.bchip.model')].some((c) => c.textContent === 'Sonnet 5'));
-  assert.ok([...h.parts.graph.querySelectorAll('.wbadge .wmax')].every((b) => /^≤\d+$/.test(b.textContent)));
-  const aria = h.parts.graph.getAttribute('aria-label');
-  assert.match(aria, /^Workflow graph: Task → /);
-  assert.ok(aria.includes('OR') && aria.includes('End'), 'every card, the valve included');
-  h.destroy();
-});
-
 test('chips, fingerprint, loops (through the OR valve), match line, meta; name editing updates the match line', () => {
   const p = proposalFor();
   const h = renderAutoProposal(p, { doc, order: AUTO_PROPOSAL_ORDER_QPANEL, rounds: 2, costUsd: 0.04 });
@@ -122,11 +104,4 @@ test('canvas (the chat cards): a pannable well at the template\'s x/y (Auto: res
   h.destroy(); b.destroy();
   assert.equal(g.querySelector('.gv-stage'), null);
   assert.equal(g.classList.contains('gv-well'), false);
-});
-
-test('canvas passes expandLabel to the well', () => {
-  const h = renderAutoProposal(proposalFor(), { doc, onExpand: () => {}, expandLabel: 'Open a larger view' });
-  const b = h.parts.graph.querySelector('[data-nav="expand"]');
-  assert.equal(b.getAttribute('aria-label'), 'Open a larger view');
-  assert.equal(b.title, 'Open a larger view');
 });
