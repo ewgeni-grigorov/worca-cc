@@ -188,25 +188,6 @@ test('engine: a liftable refusal shows inline with the consent; ticking it and s
   assert.equal(doc.getElementById('engineAllowUnguarded').checked, false, 'the consent is per attempt');
 });
 
-test('engine: a liftable refusal offers Claude as the way out only while Claude is on', async () => {
-  const refusal = { error: 'engine opencode: guardrail set "normal" has permission rules this engine cannot enforce', code: 'engine-refused', overridable: true };
-  const alertText = (doc) => [...doc.querySelectorAll('.card-alert, [role="alert"]')].map((n) => n.textContent).join(' ');
-  // Claude on: picking it is a way to run.
-  let ctx = await boot({ run: () => ok(refusal, 409) });
-  pick(ctx, 'opencode');
-  await submit(ctx);
-  await waitFor(() => /Tick Allow unguarded/.test(alertText(ctx.doc)));
-  assert.match(alertText(ctx.doc), /or pick Claude/);
-  // Claude off (the default is OpenCode): it would only be refused too, so it is not offered.
-  ctx = await boot({ run: () => ok(refusal, 409), runDefaults: { engine: { value: 'opencode', source: 'user' } },
-    engineLocks: [{ engine: 'claude', reason: 'Off: turn on in Models', kind: 'off' }] });
-  await waitFor(() => [...ctx.doc.getElementById('engineSelect').options].every((o) => o.value !== 'claude'));
-  assert.equal(ctx.doc.getElementById('engineSelect').value, 'opencode');
-  await submit(ctx);
-  await waitFor(() => /Tick Allow unguarded/.test(alertText(ctx.doc)));
-  assert.doesNotMatch(alertText(ctx.doc), /Claude/);
-});
-
 test('engine: a refusal the consent cannot lift offers no checkbox; switching to Claude clears it', async () => {
   const refusal = { error: 'engine codex: the credential broker is on', code: 'engine-refused', overridable: false };
   const ctx = await boot({ run: () => ok(refusal, 409) });

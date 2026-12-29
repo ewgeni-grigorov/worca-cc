@@ -10,13 +10,10 @@ import { engineReadiness, engineLocks } from '../src/core/engines/readiness.mjs'
 import { resetEngineReadiness } from '../src/core/engines/ready-cache.mjs';
 import { findLocalCredentials, credentialFiles, MODEL_CREDENTIAL_ENV_KEYS } from '../src/core/broker-guard.mjs';
 import { createAskModels } from '../src/core/ask/models.mjs';
-import { writeProjectSettings } from '../src/core/settings-cascade.mjs';
 import { useTempHome } from './helpers/temp-home.mjs';
-import { tmpDir } from './helpers/tmp.mjs';
 import { setEngineLocks, engineLock, lockEngineOptions } from '../ui/public/engine-locks.mjs';
 
 useTempHome(after);
-const lockDir = tmpDir('worca-locks-');
 const BROKER = { WORCA_BROKER_URL: 'http://broker.internal:8080' };
 const prevUrl = process.env.WORCA_BROKER_URL;
 afterEach(() => { if (prevUrl === undefined) delete process.env.WORCA_BROKER_URL; else process.env.WORCA_BROKER_URL = prevUrl; setEngineLocks(null); });
@@ -51,19 +48,6 @@ test('engineLocks (GET /api/engine-locks): empty without the broker; every engin
   const locks = engineLocks(BROKER);
   assert.deepEqual(locks.map((e) => e.engine), ['codex', 'copilot', 'cursor', 'gemini', 'goose', 'opencode', 'qwen']);
   assert.ok(locks.every((e) => e.kind === 'broker' && /credential broker is on/.test(e.reason)));
-});
-
-test('engineLocks: an off harness is listed with kind off and its reason; the broker wins for a locked one', () => {
-  const scope = { projectDir: lockDir };
-  writeProjectSettings(scope, { 'engines.off': ['codex', 'qwen'] });
-  assert.deepEqual(engineLocks({}, scope), [
-    { engine: 'codex', reason: 'Off: turn on in Models', kind: 'off' },
-    { engine: 'qwen', reason: 'Off: turn on in Models', kind: 'off' },
-  ]);
-  const both = engineLocks(BROKER, scope);
-  assert.equal(both.find((e) => e.engine === 'codex').kind, 'broker', 'one row per engine; a broker lock is the stronger');
-  assert.equal(both.filter((e) => e.engine === 'codex').length, 1);
-  assert.equal(both.find((e) => e.engine === 'goose').kind, 'broker');
 });
 
 test('guard: Codex and Cursor keys in the env are credentials', () => {

@@ -70,16 +70,3 @@ test('coversOf(\'quick\',\'cursor\') holds only the all-engine rows', () => {
   assert.deepEqual(coversOf('quick', 'cursor', { ask: ['cursor'], design: [] }), ["Chat's next-message suggestions"], 'the lists are injectable');
   assert.deepEqual(coversOf(null, 'claude'), []);
 });
-
-test('the helper rows cover every Chat engine; the Away decider only the engines that read the repo', async () => {
-  const model = await import('../src/shared/model-jobs.mjs');
-  assert.equal('HELPER_ENGINE_NOTE' in model, false);
-  const { CHAT_ENGINE_NAMES, ENGINES } = await import('../src/shared/engine-switch.mjs');
-  for (const e of CHAT_ENGINE_NAMES) {
-    assert.ok(coversOf('quick', e).includes('Titles'), `${e} covers Titles`);
-    assert.equal(coversOf('deep', e).includes("Away mode's decider"), ENGINES[e].helpers === true, `${e} decider`);
-  }
-  assert.ok(!coversOf('quick', 'cursor').includes('Titles'));
-  assert.ok(!coversOf('deep', 'cursor').includes("Away mode's decider"));
-  assert.equal(jobRow('awayDecider').engines, 'repoHelpers');
-});

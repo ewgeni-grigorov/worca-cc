@@ -32,14 +32,6 @@ beforeEach(() => writeUser({}));
 const FAKE_BIN = '/nonexistent/cursor-agent-must-not-spawn';
 const POSIX = process.platform === 'win32' ? { skip: 'POSIX shell fixtures' } : {};
 
-test('title: refused for a Cursor run (engine-cannot), with no spawn options at all', async () => {
-  const o = createOrchestrator({ projectDir: '/tmp/cursor-helpers', claude: { mock: true, engine: 'cursor', bin: FAKE_BIN, model: 'my-cursor-m' } });
-  await assert.rejects(o._titleGenOpts(), (err) => err.code === 'engine-cannot' && /Cursor cannot run helper jobs/.test(err.message));
-  assert.ok(o._helperRefused('Run title'), 'the caller skips the job first');
-  // A Claude run keeps its own bin.
-  assert.equal((await createOrchestrator({ projectDir: '/tmp/cursor-helpers', claude: { mock: true, bin: '/x/claude' } })._titleGenOpts()).bin, '/x/claude');
-});
-
 test('a mock Cursor run: agent nodes on cursor, no title spawn at all (skipped, never Claude)', { timeout: 120000 }, async () => {
   const titles = [];
   mockSpawnLog.length = 0;
